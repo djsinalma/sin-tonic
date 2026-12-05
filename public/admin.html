@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>SIN &amp; TONIC · admin</title>
+  <link rel="icon" type="image/png" href="/img/sa-favicon.png">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .app { width: min(100%, 860px); }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; position: sticky; top: 0; background: var(--bg); padding: 10px 0; z-index: 3; }
+    .tabs button[aria-selected="true"] { background: var(--pink-soft); border-color: var(--pink); }
+    .item { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 10px; border-radius: 10px; background: var(--card-2); }
+    .item.off { opacity: 0.45; }
+    .item input[type=text] { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 6px; width: 100%; font-size: 15px; }
+    .item input[type=text]:focus { border-color: var(--pink); outline: none; background: #0d0d0d; }
+    .item .acts { display: flex; gap: 6px; align-items: center; }
+    .list { display: grid; gap: 6px; }
+    select.input { font-size: 15px; padding: 10px; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+    .grid2 label { display: grid; gap: 6px; }
+    .grid2 .input { font-size: 16px; padding: 10px; }
+    .toggle { width: 42px; height: 24px; border-radius: 12px; border: 0; background: #444; position: relative; cursor: pointer; }
+    .toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+    .toggle[aria-checked="true"] { background: var(--pink); }
+    .toggle[aria-checked="true"]::after { left: 21px; }
+    .del { background: none; border: 0; color: var(--subtle); font-size: 18px; cursor: pointer; padding: 4px 6px; }
+    .del:hover { color: var(--pink); }
+    .field { display: grid; gap: 6px; }
+    .field .input { font-size: 15px; padding: 10px; }
+    .item > div:first-child:hover span:nth-child(2) { color: var(--pink); }
+  </style>
+</head>
+<body>
+  <main id="app" class="app"></main>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script type="module">
+    const $app = document.getElementById("app");
+    const $toast = document.getElementById("toast");
+    let token = sessionStorage.getItem("sintonic:admin") || "";
+    let data = null;
+    let tab = "questions";
+    let filterCat = "all";
+
+    function h(tag, attrs = {}, ...kids) {
+      const el = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs || {})) {
+        if (v == null || v === false) continue;
+        if (k === "class") el.className = v;
+        else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+        else if (k === "value") el.value = v;
+        else el.setAttribute(k, v === true ? "" : v);
+      }
+      for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+      return el;
+    }
+    function toast(m) { $toast.textContent = m; $toast.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => $toast.hidden = true, 2500); }
+
+    async function api(method, path, body) {
+      const res = await fetch("/api/admin/" + path, { method, headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+      const out = await res.json().catch(() => ({}));
+      if (res.status === 401) { token = ""; sessionStorage.removeItem("sintonic:admin"); renderLogin("Wrong password."); throw new Error("auth"); }
+      if (!res.ok) { toast(out.error || "Something went wrong"); throw new Error(out.error); }
+      return out;
+    }
+    async function reload() { data = await api("GET", "content"); render(); }
+
+    function renderLogin(err) {
+      const pw = h("input", { class: "input", type: "password", placeholder: "Admin password", autocomplete: "current-password" });
+      const go = async () => { token = pw.value.trim(); sessionStorage.setItem("sintonic:admin", token); try { await reload(); } catch {} };
+      pw.addEventListener("keydown", (e) => e.key === "Enter" && go());
+      $app.replaceChildren(h("section", { class: "screen" },
+        h("div", { class: "logo" }, h("h1", { class: "logo__mark" }, h("img", { src: "/img/sintonic-logo.svg", alt: "SIN & TONIC" })), h("p", { class: "logo__tag" }, "admin")),
+        h("div", { class: "card" }, h("span", { class: "label" }, "Password"), pw, err ? h("p", { style: "color:var(--pink)" }, err) : null, h("button", { class: "btn", onclick: go }, "Enter"))));
+      pw.focus();
+    }
+
+    const toggle = (on, fn) => h("button", { class: "toggle", role: "switch", "aria-checked": String(!!on), title: on ? "Active" : "Inactive", onclick: fn });
+    const editable = (value, save) => {
+      const inp = h("input", { type: "text", value });
+      inp.addEventListener("change", () => save(inp.value));
+      inp.addEventListener("keydown", (e) => e.key === "Enter" && inp.blur());
+      return inp;
+    };
+    const catName = (id) => data.categories.find((c) => c.id === id)?.name ?? "?";
+
+    const FMT = { mc: "Multiple choice", tf: "True or false", year: "Guess the year", who: "Who am I?", track: "Track ID", closest: "Closest wins" };
+    const DIFF = ["", "Easy", "Medium", "Hard", "Expert"];
+    let editing = null; // question being edited (or a new draft)
+    let filters = { cat: "all", fmt: "all", diff: "all", q: "" };
+
+    function blank() { return { id: null, category_id: data.categories[0]?.id, format: "mc", difficulty: 2, prompt: "", options: ["", "", "", ""], answer: 0, clues: ["", "", ""], fact: "", unit: "", media: "", active: 1 }; }
+
+    function editor() {
+      const q = editing;
+      const sel = (opts, value, on) => { const el = h("select", { class: "input", onchange: (e) => on(e.target.value) }, opts.map(([v, t]) => h("option", { value: v }, t))); el.value = String(value); return el; };
+      const field = (label, el, hint) => h("label", { class: "field" }, h("span", { class: "label" }, label), el, hint ? h("span", { class: "muted", style: "font-size:12px" }, hint) : null);
+      const input = (value, on, attrs = {}) => { const el = h("input", { class: "input", value: value ?? "", ...attrs }); el.addEventListener("input", () => on(el.value)); return el; };
+      const parts = [
+        h("div", { class: "grid2" },
+          field("Category", sel(data.categories.map((c) => [c.id, c.name]), q.category_id, (v) => (q.category_id = Number(v)))),
+          field("Format", sel(Object.entries(FMT), q.format, (v) => { q.format = v; if (v === "tf") { q.options = ["True", "False"]; q.answer = 0; } else if (v !== "closest" && q.options.length < 4) q.options = [...q.options, "", "", "", ""].slice(0, 4); render(); })),
+          field("Difficulty", sel([[1, "Easy · 100"], [2, "Medium · 200"], [3, "Hard · 300"], [4, "Expert · 400"]], q.difficulty, (v) => (q.difficulty = Number(v))))),
+      ];
+      if (q.format !== "who") parts.push(field(q.format === "track" ? "Question (track title, artist clue or label)" : "Question", input(q.prompt, (v) => (q.prompt = v), { maxlength: 400 })));
+      if (q.format === "who") parts.push(field("Clues (revealed one by one, vaguest first)", h("div", { class: "list" }, q.clues.map((c, i) => input(c, (v) => (q.clues[i] = v), { placeholder: `Clue ${i + 1}`, maxlength: 200 })),
+        q.clues.length < 6 ? h("button", { class: "link", onclick: () => { q.clues.push(""); render(); } }, "+ add clue") : null)));
+      if (q.format === "closest") {
+        parts.push(h("div", { class: "grid2" }, field("Correct number", input(q.answer, (v) => (q.answer = Number(v)), { inputmode: "decimal" })), field("Unit (optional)", input(q.unit, (v) => (q.unit = v), { placeholder: "people, years, BPM…", maxlength: 20 }))));
+      } else if (q.format === "tf") {
+        parts.push(field("Correct answer", sel([[0, "True"], [1, "False"]], q.answer, (v) => (q.answer = Number(v)))));
+      } else {
+        parts.push(field(q.format === "year" ? "Four years (tick the right one)" : "Answers (tick the right one)", h("div", { class: "list" }, q.options.map((o, i) => h("div", { class: "row" },
+          h("input", { type: "radio", name: "correct", checked: q.answer === i, onchange: () => (q.answer = i), "aria-label": "Correct answer" }),
+          input(o, (v) => (q.options[i] = v), { placeholder: q.format === "year" ? "1991" : `Answer ${i + 1}`, maxlength: 120, inputmode: q.format === "year" ? "numeric" : "text" }))))));
+      }
+      if (q.format === "track") parts.push(field("Audio clip (optional)", input(q.media, (v) => (q.media = v), { placeholder: "https://… .mp3", maxlength: 500 }), "Players hear it while they answer. Only use clips you have the rights to."));
+      parts.push(field("Liner notes (optional fact shown after the answer)", input(q.fact, (v) => (q.fact = v), { maxlength: 300 })));
+      const save = async () => {
+        const body = { ...q, options: q.options, clues: q.clues };
+        if (q.id) await api("PUT", "questions/" + q.id, body); else await api("POST", "questions", body);
+        toast(q.id ? "Saved" : "Added"); editing = null; await reload();
+      };
+      return h("div", { class: "card", style: "border-color:var(--pink)" },
+        h("div", { class: "row", style: "justify-content:space-between" }, h("span", { class: "eyebrow" }, q.id ? `Edit question #${q.id}` : "New question"), h("button", { class: "link", onclick: () => { editing = null; render(); } }, "Cancel")),
+        parts, h("button", { class: "btn", onclick: save }, q.id ? "Save question" : "Add question"));
+    }
+
+    function questionsTab() {
+      const opt = (v, t) => h("option", { value: v }, t);
+      const f = (key, opts) => { const el = h("select", { class: "input", onchange: (e) => { filters[key] = e.target.value; render(); } }, opts); el.value = String(filters[key]); return el; };
+      const search = h("input", { class: "input", placeholder: "Search…", value: filters.q });
+      search.addEventListener("change", () => { filters.q = search.value; render(); });
+      const rows = data.questions.filter((q) => (filters.cat === "all" || q.category_id === Number(filters.cat)) && (filters.fmt === "all" || q.format === filters.fmt)
+        && (filters.diff === "all" || q.difficulty === Number(filters.diff)) && (!filters.q || JSON.stringify([q.prompt, q.options, q.clues, q.fact]).toLowerCase().includes(filters.q.toLowerCase())));
+      const answerText = (q) => q.format === "closest" ? `${q.answer}${q.unit ? " " + q.unit : ""}` : q.options[q.answer];
+      return [
+        editing ? editor() : h("button", { class: "btn", onclick: () => { editing = blank(); if (filters.cat !== "all") editing.category_id = Number(filters.cat); render(); } }, "+ New question"),
+        h("div", { class: "grid2" },
+          f("cat", [opt("all", "All categories"), ...data.categories.map((c) => opt(c.id, c.name))]),
+          f("fmt", [opt("all", "All formats"), ...Object.entries(FMT).map(([k, v]) => opt(k, v))]),
+          f("diff", [opt("all", "All difficulties"), ...[1, 2, 3, 4].map((d) => opt(d, DIFF[d]))]),
+          search),
+        h("span", { class: "pixel muted" }, `${rows.length} questions`),
+        h("div", { class: "list" }, rows.map((q) => h("div", { class: `item ${q.active ? "" : "off"}` },
+          h("div", { style: "display:grid;gap:4px;cursor:pointer", onclick: () => { editing = structuredClone(q); if (editing.format === "who" && !editing.clues.length) editing.clues = ["", ""]; window.scrollTo({ top: 0 }); render(); } },
+            h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" }, h("span", { class: "tag" }, catName(q.category_id)), h("span", { class: "tag tag--pink" }, FMT[q.format]), h("span", { class: "tag" }, DIFF[q.difficulty]), q.media ? h("span", { class: "tag tag--cyan" }, "audio") : null),
+            h("span", { style: "font-size:15px" }, q.format === "who" ? q.clues.join(" · ") : q.prompt),
+            h("span", { class: "muted", style: "font-size:13px" }, "✓ ", answerText(q))),
+          h("div", { class: "acts" },
+            toggle(q.active, async () => { await api("PUT", "questions/" + q.id, { active: !q.active }); await reload(); }),
+            h("button", { class: "del", title: "Delete", onclick: async () => { if (confirm("Delete this question?")) { await api("DELETE", "questions/" + q.id); await reload(); } } }, "×"))))),
+      ];
+    }
+
+    function categoriesTab() {
+      const name = h("input", { class: "input", placeholder: "New category name", maxlength: 60 });
+      const add = async () => { await api("POST", "categories", { name: name.value }); toast("Category added"); await reload(); };
+      name.addEventListener("keydown", (e) => e.key === "Enter" && add());
+      return [
+        h("div", { class: "card" }, h("span", { class: "label" }, "Add category"), name, h("button", { class: "btn", onclick: add }, "Add")),
+        h("div", { class: "list" }, data.categories.map((c) => h("div", { class: `item ${c.active ? "" : "off"}` },
+          h("div", { style: "display:grid;gap:4px" }, editable(c.name, async (v) => { await api("PUT", "categories/" + c.id, { name: v }); toast("Saved"); await reload(); }),
+            editable(c.description || "", async (v) => { await api("PUT", "categories/" + c.id, { description: v }); toast("Saved"); await reload(); }),
+            h("div", { class: "row", style: "gap:6px;padding-left:6px" },
+              h("span", { class: "muted", style: "font-size:12px" }, `${data.questions.filter((p) => p.category_id === c.id).length} questions · pack art`),
+              h("select", { class: "input", style: "width:auto;padding:4px 8px;font-size:13px", onchange: async (e) => { await api("PUT", "categories/" + c.id, { art: e.target.value }); toast("Saved"); await reload(); } }, (data.arts || []).map((a) => { const o = h("option", { value: a }, a); if (a === c.art) o.selected = true; return o; })),
+              h("select", { class: "input", style: "width:auto;padding:4px 8px;font-size:13px", onchange: async (e) => { await api("PUT", "categories/" + c.id, { color: e.target.value }); toast("Saved"); await reload(); } }, (data.colors || []).map((a) => { const o = h("option", { value: a }, a); if (a === c.color) o.selected = true; return o; })))),
+          h("div", { class: "acts" },
+            toggle(c.active, async () => { await api("PUT", "categories/" + c.id, { active: !c.active }); await reload(); }),
+            h("button", { class: "del", title: "Delete", onclick: async () => { if (confirm(`Delete "${c.name}" and all its questions?`)) { await api("DELETE", "categories/" + c.id); await reload(); } } }, "×"))))),
+      ];
+    }
+
+    const LABELS = {
+      easy: "Points: easy", medium: "Points: medium", hard: "Points: hard", expert: "Points: expert",
+      speedBonusMax: "Speed bonus, max (Classic mode)", streakBonus: "Streak bonus", streakLength: "Right answers in a row for the streak bonus", finalMultiplier: "Final round multiplier",
+      closestSecondPercent: "Closest Wins: 2nd closest gets (% of points)", closestThirdPercent: "Closest Wins: 3rd closest gets (% of points)", flatPoints: "Points per right answer (Flat mode)",
+      introSeconds: "Round intro (seconds)", questionSeconds: "Time per question (seconds)", whoSeconds: "Who Am I? time (seconds)", closestSeconds: "Closest Wins time (seconds)", revealSeconds: "Answer screen (seconds)", resultsSeconds: "Leaderboard after each round (seconds)",
+      rounds: "Default rounds", questionsPerRound: "Default questions per round", minPlayers: "Minimum players", maxPlayers: "Maximum players",
+    };
+    function settingsTab() {
+      const s = structuredClone(data.settings);
+      const group = (title, key) => h("div", { class: "card" }, h("span", { class: "label" }, title),
+        h("div", { class: "grid2" }, Object.entries(s[key]).map(([k, v]) => h("label", {}, h("span", { style: "font-size:14px" }, LABELS[k] || k),
+          h("input", { class: "input", type: "number", min: 0, value: v, onchange: (e) => (s[key][k] = Number(e.target.value)) })))));
+      return [
+        group("Scoring", "scoring"), group("Timers", "timers"), group("Game", "game"),
+        h("button", { class: "btn", onclick: async () => { data.settings = await api("PUT", "settings", s); toast("Settings saved. New games use them."); render(); } }, "Save settings"),
+        h("button", { class: "link", onclick: async () => { if (confirm("Reset all settings to default?")) { data.settings = await api("DELETE", "settings"); render(); } } }, "Reset to defaults"),
+      ];
+    }
+
+    function render() {
+      const tabs = [["questions", "Questions"], ["categories", "Categories"], ["settings", "Scoring & timers"]];
+      const body = { questions: questionsTab, categories: categoriesTab, settings: settingsTab }[tab]();
+      $app.replaceChildren(h("section", { class: "screen", style: "animation:none" },
+        h("div", { class: "row", style: "justify-content:space-between;padding-top:12px" },
+          h("h1", { class: "h1", style: "color:var(--pink)" }, "sin & tonic · admin"),
+          h("button", { class: "link", onclick: () => { sessionStorage.removeItem("sintonic:admin"); token = ""; renderLogin(); } }, "Log out")),
+        h("div", { class: "tabs", role: "tablist" }, tabs.map(([id, label]) => h("button", { class: "chip", role: "tab", "aria-selected": String(tab === id), onclick: () => { tab = id; render(); } }, label))),
+        body));
+    }
+
+    token ? reload().catch(() => {}) : renderLogin();
+  </script>
+</body>
+</html>
