@@ -42,9 +42,10 @@ button, input, textarea { font: inherit; color: inherit; }
   opacity: 0.55;
 }
 .bg__glow { position: absolute; left: 50%; top: 38%; width: 140vmax; height: 60vmax; transform: translate(-50%, -50%); background: radial-gradient(closest-side, rgba(252, 4, 140, 0.18), transparent); }
-.bg__scene { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; opacity: 0; transition: opacity 0.6s ease; }
+.bg__scene { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; opacity: 0; transition: opacity 0.6s ease; }
 .bg::after { content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity 0.6s ease; background: linear-gradient(rgba(18, 18, 18, 0.7), rgba(18, 18, 18, 0.2) 38%, rgba(18, 18, 18, 0.12) 70%, rgba(18, 18, 18, 0.55)); }
 .is-home .bg__scene, .is-home .bg::after { opacity: 1; }
+@media (orientation: portrait) { .bg__scene { object-position: 38% 45%; } }
 .is-home .bg__grid, .is-home .bg__glow { display: none; }
 .is-home .card { background: rgba(22, 16, 24, 0.88); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-color: rgba(255, 255, 255, 0.14); }
 .is-home .foot a { color: #f4f4f4; text-shadow: 0 1px 6px #000; }
@@ -264,7 +265,7 @@ select.input option { background: #1b1b1b; color: var(--text); }
 
 /* ---- lobby table ---------------------------------------------------------------- */
 .tablescene { position: relative; border-radius: 12px; overflow: hidden; padding: 14px 8px 12px; display: grid; gap: 0;
-  background: linear-gradient(rgba(18, 10, 22, 0.55), rgba(18, 10, 22, 0.75)), url("/img/home-scene.svg?v=2026-12-05.3") 50% 70% / 240% auto no-repeat, #1a1220; }
+  background: linear-gradient(rgba(18, 10, 22, 0.55), rgba(18, 10, 22, 0.75)), url("/img/home-scene.svg?v=2026-12-05.5") 50% 70% / 240% auto no-repeat, #1a1220; }
 .tablescene__row { display: flex; justify-content: center; gap: 4px; position: relative; }
 .tablescene__row--back { z-index: 1; margin-bottom: -22px; }
 .tablescene__row--front { z-index: 3; margin-top: -16px; }
