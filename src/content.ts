@@ -3,7 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { DEFAULT_SETTINGS, SEED_CATEGORIES, type Format, type SeedQuestion, type Settings } from "./seed";
 import type { Env } from "./worker";
-import { EXTRA_QUESTIONS, GEAR_UPDATES } from "./seed2";
+import { EXTRA_QUESTIONS, EXTRA_QUESTIONS_V3, GEAR_UPDATES } from "./seed2";
 
 export interface Category { id: number; slug: string; name: string; active: number; sort: number; description: string; art: string; color: string }
 export interface Question {
@@ -120,6 +120,17 @@ export class Content extends DurableObject<Env> {
         }
         for (const u of GEAR_UPDATES) this.sql.exec("UPDATE questions SET explain = ?, art = ? WHERE prompt = ?", u.g ?? "", u.a, u.q);
         this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('content_v', '2')");
+      });
+    }
+    if (v < 3) {
+      // v3 (2026-12-07): Who Am I for the rest of Phil's artists, with portraits.
+      this.ctx.storage.transactionSync(() => {
+        for (const [slug, qs] of Object.entries(EXTRA_QUESTIONS_V3)) {
+          const cat = this.sql.exec("SELECT id FROM categories WHERE slug = ?", slug).toArray()[0];
+          if (!cat) continue;
+          for (const q of qs) this.insertQuestion(cat.id as number, seedToQuestion(q));
+        }
+        this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('content_v', '3')");
       });
     }
   }

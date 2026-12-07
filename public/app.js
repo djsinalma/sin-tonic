@@ -2,7 +2,7 @@
 // this file only renders state and sends player actions.
 
 // Must match src/build.ts. A different server build makes the page reload itself.
-const BUILD = "2026-12-07.1";
+const BUILD = "2026-12-07.2";
 
 const $app = document.getElementById("app");
 const $toast = document.getElementById("toast");

@@ -238,3 +238,47 @@ export const GEAR_UPDATES: { q: string; g?: string; a: string }[] = [
   { q: "At how many rpm do you normally play a 7-inch single?", g: "rpm = revolutions per minute: how fast the record spins.", a: "vinyl" },
   { q: "How many inches wide is a standard DJ maxi single?", a: "vinyl" },
 ];
+
+// Content update v3 (2026-12-07 evening): Who Am I for the rest of Phil's artists. Facts from their
+// Spotify-based artist profiles and track credits (Techno Airlines, set79, label/press pages), per Phil:
+// build the clues on their songs and releases. Portraits drawn from Phil's photos.
+const who = (a: string, d: 1 | 2 | 3 | 4, clues: string[], o: string[]): SeedQuestion => ({ f: "who", d, a: `p-${a}`, clues, o });
+export const EXTRA_QUESTIONS_V3: Record<string, SeedQuestion[]> = {
+  berlin: [
+    who("mikaheggemann", 3, ["I started in the music industry at 18.", "In 2020 I founded the Berlin Dance Music Event.", "My tracks include \"Heartbeat Destiny\" and \"2 Hard 2 Luv\".", "I'm a DJ and producer from Berlin."], ["Mika Heggemann", "Marlon Hoffstadt", "Paraçek", "L.zwo"]),
+    who("mcrt", 3, ["My tracks include \"My Little White Pony\" and \"Buurman Uit Berlijn\".", "I release on Live From Earth.", "I made \"My Barn My Rules\" with horsegiirL.", "I'm a Berlin ghettotech DJ."], ["MCR-T", "DJ Hyperdrive", "Malugi", "Funk Tribu"]),
+    who("caraelizabeth", 3, ["I made \"Phonk Me\" with Part Time Killer and Tuesday.", "I made \"Brazilian Pulse\" with Tuesday.", "I'm part of the Berlin collective Polyamor and host its video podcast.", "I was born in Berlin and still live here."], ["Cara Elizabeth", "Charleen Herzig", "NOVAH", "Lilly Palmer"]),
+    who("lzwo", 3, ["I made \"El Sabor\" with Montezuma.", "I play trance, hardgroove and hard house.", "My best-known track is \"House On Fire\".", "I'm a DJ and producer based in Berlin."], ["L.zwo", "southstar", "Trancemaster Krause", "Mika Heggemann"]),
+    who("southstar", 3, ["I've produced trap and techno since late 2021.", "My EP \"Dunes\" has five tracks, each about three minutes long.", "My breakthrough \"Miss You\" reworked Oliver Tree's \"Jerk\".", "I'm a Berlin-based producer and techno DJ."], ["southstar", "L.zwo", "Mika Heggemann", "Malugi"]),
+    who("baugruppe90", 3, ["Our EPs include \"Artcessoire\" and \"Groove Constructor\".", "In 2025 we released \"Flight Tracker\" on HARD Recs.", "We launched the project in 2020.", "We're a Berlin duo: Louis Köhler and Paul Vogler."], ["BAUGRUPPE90", "DJ Heartstring", "Brutalismus 3000", "testpress"]),
+  ],
+  techno: [
+    who("badboombox", 3, ["I made \"Pressure\" with mischluft.", "My tracks include \"Medulla\" and \"Pull It Up\".", "I run my own label, Hot Meal Records.", "I'm a Bulgarian techno DJ based in Germany."], ["Bad Boombox", "Ueberrest", "Adrian Mills", "Kobosil"]),
+    who("novah", 2, ["I made \"Papi\" with CERES.", "My tracks include \"Lost In Bliss\" and \"ACID\".", "I'm signed to Tomorrowland Music.", "I'm a hard techno DJ and producer from Antwerp, Belgium."], ["NOVAH", "Amelie Lens", "Charlotte de Witte", "Pegassi"]),
+    who("nicomoreno", 3, ["I made \"2 Be High\" with Warface.", "My track \"Purple Widow\" came out in 2019.", "I founded Insolent Rave Records.", "I was born in 1994 in Caen, Normandy."], ["Nico Moreno", "I Hate Models", "Klangkuenstler", "Alarico"]),
+    who("ueberrest", 3, ["My tracks include \"Stay High\" and \"Sweat\".", "I release on 44 Label Group.", "In 2024 I made \"Radiance\" with Kobosil.", "I'm a techno act from Lucerne, Switzerland."], ["Ueberrest", "Kobosil", "Klangkuenstler", "Adrian Mills"]),
+    who("djhyperdrive", 3, ["I release on HEISSS and BCCO.", "I play high-speed techno mixed with 90s hard trance and psytrance.", "I'm a resident of Berlin's Crude parties.", "I started out in Cologne and now live in Berlin."], ["DJ Hyperdrive", "MCR-T", "Adrian Mills", "Ueberrest"]),
+    who("adrianmills", 3, ["My tracks include \"240 kmh\" and \"AFTERHOURINPARIS\".", "I release on KRACH.", "I also perform as 2HIGH.", "I'm a techno DJ and producer from Karlsruhe."], ["Adrian Mills", "Krl Mx", "Bad Boombox", "Nico Moreno"]),
+    who("krlmx", 4, ["I have a track called \"Versace Club\".", "\"Holy Gucci\" is mine too, and Clair remixed it.", "I made \"Tropical Boost\" with Hoymans."], ["Krl Mx", "Adrian Mills", "David Löhlein", "Ueberrest"]),
+    who("vladimirdubyshkin", 4, ["My music is energetic analog rave techno with detuned melodies.", "I've released on трип, Nina Kraviz's label.", "I come from Tambov, a city southeast of Moscow."], ["Vladimir Dubyshkin", "Kobosil", "Alarico", "Ueberrest"]),
+  ],
+  trance: [
+    who("paracek", 3, ["My tracks include \"IT GIRL\" and \"Amadeus Mozart\".", "I have a track called \"In Meinem Kopf (Utz Utz)\".", "I play fast hard trance.", "I'm a DJ from Dresden, rooted in the city's free party rave scene."], ["Paraçek", "Trancemaster Krause", "Sachsentrance", "DJ Hyperdrive"]),
+    who("charleenherzig", 4, ["I have a track called \"Rosa Brille\".", "At Nature One I played a face-to-face hard bounce set with Paraçek."], ["Charleen Herzig", "Cara Elizabeth", "NOVAH", "KI/KI"]),
+    who("djheartstring", 3, ["We've released on Union Trance Mission and Lobster Theremin.", "Our tracks include \"Want 2 B Loved\" and \"Passionate Tears\".", "Our 2023 Boiler Room debut at AVA Festival passed 100,000 views within a week.", "We're a Berlin trance and techno duo."], ["DJ Heartstring", "BAUGRUPPE90", "testpress", "Brutalismus 3000"]),
+    who("trancemasterkrause", 3, ["I made \"Guitar Hero\" with Kissing Disease and DJ Traytex.", "I made \"Hands Up High\" with Linds and Kim Swim.", "My EP \"Never Give Up\" came out on the label of the Berlin collective Polyamor.", "I'm a DJ and producer from Eastern Germany."], ["Trancemaster Krause", "Paraçek", "L.zwo", "Sachsentrance"]),
+    who("funktribu", 3, ["My tracks include \"Phonky Tribu\" and \"Azul\".", "I founded the label TRIBE.", "I play trance and hard trance.", "I'm from Colombia and live in Berlin."], ["Funk Tribu", "Adrian Mills", "Malugi", "Paraçek"]),
+    who("pegassi", 3, ["My tracks include \"No Type\" and \"227kg\".", "I mix eurodance, trance and techno.", "I launched the label and party series Sweet Nothing.", "I'm a Belgian producer from Antwerp."], ["Pegassi", "NOVAH", "Funk Tribu", "Bitschu Batschu"]),
+    who("bitschubatschu", 3, ["My tracks include \"Glub Hymne\" and \"Limoncello Spritz\".", "With Anna Ullrich I play as Dream DJ Team.", "Most of my releases come out on Glub Hotline, a Viennese club label.", "I grew up in Vienna and live in Bern."], ["Bitschu Batschu", "Paraçek", "Mika Heggemann", "Trancemaster Krause"]),
+    who("sachsentrance", 3, ["We made \"We Are Energy\" with mischluft.", "We made \"Don't Call Me\" with JOKESONYOU.", "We played an opening set with TRANCEKRAFT 4000 at objekt klein a in Dresden.", "We're a collective, and our crest is the Saxon coat of arms with a smiley."], ["Sachsentrance", "Paraçek", "DJ Heartstring", "testpress"]),
+  ],
+  house: [
+    who("malugi", 3, ["My tracks include \"Drop It Down\" and \"Chiggy Chiggy\".", "I made \"Faster Alone\" with Marlon Hoffstadt.", "In 2025 BBC Radio 1 named me a Future Star.", "I'm a house DJ and producer based in Berlin."], ["Malugi", "Marlon Hoffstadt", "Kettama", "DJ Discostoff"]),
+    who("djdiscostoff", 4, ["I have a track called \"Hotstepper\".", "I made \"Bentley Coup\" with Turbo Tommy.", "I made \"Schiebt Unnormal\" with DJ Tallboy and MAIKE.", "I played a trance B2B with DJ Tallboy at Helios37 in Cologne."], ["DJ Discostoff", "Malugi", "Funk Tribu", "Bitschu Batschu"]),
+  ],
+  clubs: [
+    who("renewise", 3, ["My tracks include \"Lakota Fox\" and \"Pleasure Note\".", "I've also released on Token.", "I release on Moving Pressure.", "I'm a British techno producer."], ["Rene Wise", "Ueberrest", "Kobosil", "Adrian Mills"]),
+    who("davidloehlein", 3, ["I made a track called \"Fight Club\".", "My tracks include \"Pégate Más\" and \"Diva Argentina\".", "I run Amante, a label and fashion brand.", "I'm a DJ and producer from Stuttgart."], ["David Löhlein", "Rene Wise", "Krl Mx", "Adrian Mills"]),
+    who("testpress", 4, ["We made \"BOUNCE N BREAK\" with mischluft.", "We made \"TO THA BEAT\" with Trancemaster Krause."], ["testpress", "DJ Heartstring", "BAUGRUPPE90", "Sachsentrance"]),
+  ],
+};
