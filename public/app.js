@@ -2,7 +2,7 @@
 // this file only renders state and sends player actions.
 
 // Must match src/build.ts. A different server build makes the page reload itself.
-const BUILD = "2026-12-05.5";
+const BUILD = "2026-12-07.1";
 
 const $app = document.getElementById("app");
 const $toast = document.getElementById("toast");
@@ -543,6 +543,7 @@ function questionCard(t) {
     h("p", { class: "prompt" }, prompt),
     t.unit && t.format === "closest" ? h("p", { class: "muted", style: "font-size:13px" }, `Answer in ${t.unit}. Closest guess wins.`) : null,
     t.media ? h("audio", { class: "qaudio", src: t.media, controls: true, autoplay: true, preload: "auto" }) : null,
+    t.explain ? h("p", { class: "qexplain" }, h("span", { class: "qexplain__q" }, "What's that? "), t.explain) : null,
   );
 }
 
@@ -645,7 +646,11 @@ function renderReveal() {
   parts.push(h("div", { class: "statline" },
     h("span", { class: "pixel" }, `${st.correct}/${st.total} got it`), h("span", { class: "muted" }, `${pct}% correct`),
     st.fastest ? h("span", { class: "muted" }, "⚡ fastest: ", h("b", {}, nameOf(st.fastest))) : null));
-  if (t.fact) parts.push(h("div", { class: "card card--fact" }, h("span", { class: "eyebrow" }, "liner notes"), h("p", {}, t.fact)));
+  if (t.fact || t.art) parts.push(h("div", { class: `card card--fact ${t.art ? "has-art" : ""}` },
+    t.art ? h("img", { class: `factart ${t.art.startsWith("p-") ? "factart--portrait" : ""}`, src: `/img/art/${t.art}.svg?v=${BUILD}`, alt: "", onerror: (e) => e.target.remove() }) : null,
+    h("div", { class: "factbody" },
+      h("span", { class: "eyebrow" }, t.art && t.format === "who" ? t.options[t.answer] : "liner notes"),
+      t.fact ? h("p", {}, t.fact) : null)));
   parts.push(board(state.players, true, 5));
   return h("section", { class: "screen" }, parts);
 }

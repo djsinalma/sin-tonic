@@ -3,11 +3,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { DEFAULT_SETTINGS, SEED_CATEGORIES, type Format, type SeedQuestion, type Settings } from "./seed";
 import type { Env } from "./worker";
+import { EXTRA_QUESTIONS, GEAR_UPDATES } from "./seed2";
 
 export interface Category { id: number; slug: string; name: string; active: number; sort: number; description: string; art: string; color: string }
 export interface Question {
   id: number; category_id: number; format: Format; difficulty: number; prompt: string;
-  options: string[]; answer: number; clues: string[]; fact: string; unit: string; media: string; active: number;
+  options: string[]; answer: number; clues: string[]; fact: string; unit: string; media: string; explain: string; art: string; active: number;
 }
 
 export const FORMATS: Format[] = ["mc", "tf", "year", "who", "track", "closest"];
@@ -58,6 +59,9 @@ export function validateQuestion(body: any, cur?: Question): { error: string } |
   const fact = body.fact !== undefined ? cleanText(body.fact, 300) : cur?.fact ?? "";
   const unit = body.unit !== undefined ? cleanText(body.unit, 20) : cur?.unit ?? "";
   const media = body.media !== undefined ? cleanText(body.media, 500) : cur?.media ?? "";
+  const explain = body.explain !== undefined ? cleanText(body.explain, 300) : cur?.explain ?? "";
+  const art = body.art !== undefined ? cleanText(body.art, 40).toLowerCase() : cur?.art ?? "";
+  if (art && !/^[a-z0-9-]+$/.test(art)) return { error: "Picture keys use only a-z, 0-9 and -" };
   if (media && !/^https:\/\//i.test(media)) return { error: "Audio links must start with https://" };
   if (format === "tf") { options = ["True", "False"]; answer = answer ? 1 : 0; }
   else if (format === "closest") { options = []; if (!Number.isFinite(answer)) return { error: "The answer must be a number" }; }
@@ -72,7 +76,7 @@ export function validateQuestion(body: any, cur?: Question): { error: string } |
   if (format === "who") { if (clues.length < 2) return { error: "Who Am I needs at least 2 clues" }; }
   else if (!prompt) return { error: "The question text is required" };
   const category_id = Number(body.category_id ?? cur?.category_id) || 0;
-  return { category_id, format, difficulty, prompt: format === "who" && !prompt ? "Who am I?" : prompt, options, answer, clues: format === "who" ? clues : [], fact, unit: format === "closest" ? unit : "", media };
+  return { category_id, format, difficulty, prompt: format === "who" && !prompt ? "Who am I?" : prompt, options, answer, clues: format === "who" ? clues : [], fact, unit: format === "closest" ? unit : "", media, explain, art };
 }
 
 export class Content extends DurableObject<Env> {
@@ -94,6 +98,9 @@ export class Content extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
     const seeded = this.sql.exec("SELECT value FROM settings WHERE key = 'seeded'").toArray();
+    const cols = this.sql.exec("PRAGMA table_info(questions)").toArray().map((c) => c.name);
+    if (!cols.includes("explain")) this.sql.exec("ALTER TABLE questions ADD COLUMN explain TEXT NOT NULL DEFAULT ''");
+    if (!cols.includes("art")) this.sql.exec("ALTER TABLE questions ADD COLUMN art TEXT NOT NULL DEFAULT ''");
     if (!seeded.length) this.seed();
     this.contentUpdates();
   }
@@ -103,13 +110,24 @@ export class Content extends DurableObject<Env> {
   contentUpdates() {
     const row = this.sql.exec("SELECT value FROM settings WHERE key = 'content_v'").toArray()[0];
     const v = row ? Number(row.value) : 1;
-    void v;
+    if (v < 2) {
+      // v2 (2026-12-07): ~190 new questions, gear explainers and reveal pictures.
+      this.ctx.storage.transactionSync(() => {
+        for (const [slug, qs] of Object.entries(EXTRA_QUESTIONS)) {
+          const cat = this.sql.exec("SELECT id FROM categories WHERE slug = ?", slug).toArray()[0];
+          if (!cat) continue;
+          for (const q of qs) this.insertQuestion(cat.id as number, seedToQuestion(q));
+        }
+        for (const u of GEAR_UPDATES) this.sql.exec("UPDATE questions SET explain = ?, art = ? WHERE prompt = ?", u.g ?? "", u.a, u.q);
+        this.sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('content_v', '2')");
+      });
+    }
   }
 
-  insertQuestion(categoryId: number, q: Omit<Question, "id" | "active" | "category_id">) {
+  insertQuestion(categoryId: number, q: Omit<Question, "id" | "active" | "category_id" | "explain" | "art"> & { explain?: string; art?: string }) {
     return this.sql.exec(
-      "INSERT INTO questions (category_id, format, difficulty, prompt, options, answer, clues, fact, unit, media) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
-      categoryId, q.format, q.difficulty, q.prompt, JSON.stringify(q.options), q.answer, JSON.stringify(q.clues), q.fact, q.unit, q.media,
+      "INSERT INTO questions (category_id, format, difficulty, prompt, options, answer, clues, fact, unit, media, explain, art) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+      categoryId, q.format, q.difficulty, q.prompt, JSON.stringify(q.options), q.answer, JSON.stringify(q.clues), q.fact, q.unit, q.media, q.explain ?? "", q.art ?? "",
     ).one();
   }
 
@@ -119,11 +137,7 @@ export class Content extends DurableObject<Env> {
         const id = this.sql.exec("INSERT INTO categories (slug, name, sort, description, art, color) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
           c.slug, c.name, i, c.description, c.art, c.color).one().id as number;
         for (const q of c.questions) {
-          const { options, answer } = seedRow(q);
-          this.insertQuestion(id, {
-            format: q.f, difficulty: q.d, prompt: q.f === "who" ? "Who am I?" : q.q ?? "", options, answer,
-            clues: q.clues ?? [], fact: q.x ?? "", unit: q.u ?? "", media: q.m ?? "",
-          });
+          this.insertQuestion(id, seedToQuestion(q));
         }
       });
       this.sql.exec("INSERT INTO settings (key, value) VALUES ('game', ?), ('seeded', '1'), ('content_v', '1')", JSON.stringify(DEFAULT_SETTINGS));
@@ -231,8 +245,8 @@ export class Content extends DurableObject<Env> {
           const v = validateQuestion(body, cur);
           if ("error" in v) return json(v, 400);
           return json(this.rowToQuestion(this.sql.exec(
-            "UPDATE questions SET category_id = ?, format = ?, difficulty = ?, prompt = ?, options = ?, answer = ?, clues = ?, fact = ?, unit = ?, media = ?, active = ? WHERE id = ? RETURNING *",
-            v.category_id, v.format, v.difficulty, v.prompt, JSON.stringify(v.options), v.answer, JSON.stringify(v.clues), v.fact, v.unit, v.media, active, id,
+            "UPDATE questions SET category_id = ?, format = ?, difficulty = ?, prompt = ?, options = ?, answer = ?, clues = ?, fact = ?, unit = ?, media = ?, explain = ?, art = ?, active = ? WHERE id = ? RETURNING *",
+            v.category_id, v.format, v.difficulty, v.prompt, JSON.stringify(v.options), v.answer, JSON.stringify(v.clues), v.fact, v.unit, v.media, v.explain, v.art, active, id,
           ).one()));
         }
         if (req.method === "DELETE" && id) {
@@ -245,4 +259,12 @@ export class Content extends DurableObject<Env> {
       return json({ error: String(e?.message || e) }, 500);
     }
   }
+}
+
+function seedToQuestion(q: SeedQuestion) {
+  const { options, answer } = seedRow(q);
+  return {
+    format: q.f, difficulty: q.d, prompt: q.f === "who" ? "Who am I?" : q.q ?? "", options, answer,
+    clues: q.clues ?? [], fact: q.x ?? "", unit: q.u ?? "", media: q.m ?? "", explain: q.g ?? "", art: q.a ?? "",
+  };
 }

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Pioneer DJ CDJ player">
+  <defs><linearGradient id="g-cdj" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#00e0ff"/><stop offset="1" stop-color="#2a1f38"/></linearGradient></defs>
+  <rect width="200" height="200" rx="24" fill="#121212"/>
+  <circle cx="100" cy="96" r="78" fill="url(#g-cdj)" opacity="0.55"/>
+  <g stroke="#00e0ff" stroke-width="1" opacity="0.25"><line x1="0" y1="150" x2="200" y2="150"/><line x1="0" y1="164" x2="200" y2="164"/><line x1="0" y1="180" x2="200" y2="180"/></g>
+  
+  <rect x="38" y="12" width="124" height="176" rx="12" fill="#2a2a30" stroke="#121212" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+  <rect x="52" y="24" width="96" height="42" rx="4" fill="#0b2630" stroke="#121212" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M56 46 L58 49 L62 36 L66 54 L70 40 L74 50 L78 35 L82 55 L86 39 L90 51 L94 43 L98 56 L102 38 L106 52 L110 42 L114 57 L118 37 L122 53 L126 41 L130 49 L134 36 L138 54 L142 40" fill="none" stroke="#00e0ff" stroke-width="2"/>
+  <line x1="88" y1="28" x2="88" y2="62" stroke="#fff" stroke-width="1.5"/>
+  <circle cx="100" cy="118" r="42" fill="#1a1a1e" stroke="#121212" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="100" cy="118" r="34" fill="none" stroke="#3a3a42" stroke-width="5"/>
+  <circle cx="100" cy="118" r="34" fill="none" stroke="#00e0ff" stroke-width="2" stroke-dasharray="40 174" opacity="0.9"/>
+  <circle cx="100" cy="118" r="16" fill="#33333a" stroke="#121212" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="100" cy="110" r="3" fill="#fc048c"/>
+  <circle cx="56" cy="172" r="8" fill="#ff9a3c" stroke="#121212" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="76" cy="172" r="8" fill="#3dffa2" stroke="#121212" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M73 168 L81 172 L73 176Z" fill="#121212"/>
+  <rect x="147" y="96" width="6" height="72" rx="3" fill="#121212"/><rect x="141" y="125" width="18" height="10" rx="2" fill="#e6e6ee" stroke="#121212" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><line x1="144" y1="130" x2="156" y2="130" stroke="#121212" stroke-width="1.5"/>
+</svg>

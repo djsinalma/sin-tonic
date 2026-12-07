@@ -27,7 +27,7 @@ interface Result { v: number | null; correct: boolean; pts: number; base: number
 
 interface Turn {
   qid: number; category: string; format: Format; difficulty: number; prompt: string; options: string[]; answer: number;
-  clues: string[]; fact: string; unit: string; media: string;
+  clues: string[]; fact: string; unit: string; media: string; explain: string; art: string;
   startedAt: number; endsAt: number; clueAt: number[];
   answers: Record<string, { v: number; at: number }>;
   results?: Record<string, Result>;
@@ -425,7 +425,7 @@ export class Room extends DurableObject<Env> {
     }
     return {
       qid: q.id, category, format: q.format, difficulty: q.difficulty, prompt: q.prompt, options, answer,
-      clues: q.clues, fact: q.fact, unit: q.unit, media: q.media, startedAt: 0, endsAt: 0, clueAt: [], answers: {},
+      clues: q.clues, fact: q.fact, unit: q.unit, media: q.media, explain: q.explain ?? "", art: q.art ?? "", startedAt: 0, endsAt: 0, clueAt: [], answers: {},
     };
   }
 
@@ -630,7 +630,7 @@ export class Room extends DurableObject<Env> {
       const base = sc ? (s.options.scoring === "flat" ? sc.flatPoints : sc[DIFF_KEYS[turn.difficulty - 1]]) : 0;
       out.turn = {
         number: r!.current + 1, format: turn.format, difficulty: turn.difficulty, category: turn.category,
-        prompt: turn.prompt, options: turn.options, unit: turn.unit, media: turn.media,
+        prompt: turn.prompt, options: turn.options, unit: turn.unit, media: turn.media, explain: turn.explain ?? "",
         clues: turn.format === "who" ? turn.clues.filter((_, i) => s.phase === "reveal" || (turn.clueAt[i] ?? 0) <= now + 150) : [],
         clueCount: turn.clues.length,
         points: base * r!.tpl.multiplier,
@@ -640,6 +640,7 @@ export class Room extends DurableObject<Env> {
       if (s.phase === "reveal") {
         out.turn.answer = turn.answer;
         out.turn.fact = turn.fact;
+        out.turn.art = turn.art ?? "";
         out.turn.results = turn.results ?? {};
         out.turn.stats = this.turnStats(turn);
       }

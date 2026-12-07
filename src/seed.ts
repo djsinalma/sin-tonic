@@ -14,7 +14,7 @@
 // d = difficulty: 1 easy, 2 medium, 3 hard, 4 expert. x = short fact shown after the answer.
 
 export type Format = "mc" | "tf" | "year" | "who" | "track" | "closest";
-export interface SeedQuestion { f: Format; d: 1 | 2 | 3 | 4; q?: string; o?: string[]; t?: boolean; n?: number; u?: string; clues?: string[]; m?: string; x?: string }
+export interface SeedQuestion { f: Format; d: 1 | 2 | 3 | 4; q?: string; o?: string[]; t?: boolean; n?: number; u?: string; clues?: string[]; m?: string; x?: string; g?: string; a?: string }
 export interface SeedCategory { slug: string; name: string; description: string; art: string; color: string; questions: SeedQuestion[] }
 
 export interface Settings {

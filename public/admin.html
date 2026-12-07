@@ -90,7 +90,7 @@
     let editing = null; // question being edited (or a new draft)
     let filters = { cat: "all", fmt: "all", diff: "all", q: "" };
 
-    function blank() { return { id: null, category_id: data.categories[0]?.id, format: "mc", difficulty: 2, prompt: "", options: ["", "", "", ""], answer: 0, clues: ["", "", ""], fact: "", unit: "", media: "", active: 1 }; }
+    function blank() { return { id: null, category_id: data.categories[0]?.id, format: "mc", difficulty: 2, prompt: "", options: ["", "", "", ""], answer: 0, clues: ["", "", ""], fact: "", unit: "", media: "", explain: "", art: "", active: 1 }; }
 
     function editor() {
       const q = editing;
@@ -117,6 +117,8 @@
       }
       if (q.format === "track") parts.push(field("Audio clip (optional)", input(q.media, (v) => (q.media = v), { placeholder: "https://… .mp3", maxlength: 500 }), "Players hear it while they answer. Only use clips you have the rights to."));
       parts.push(field("Liner notes (optional fact shown after the answer)", input(q.fact, (v) => (q.fact = v), { maxlength: 300 })));
+      parts.push(field("\"What's that?\" (optional, shown with the question; must not give the answer away)", input(q.explain || "", (v) => (q.explain = v), { maxlength: 300 })));
+      parts.push(field("Picture on the reveal (optional key: sl1200, tb303, tr808, tr909, cdj, mixer, vinyl, or p-<artist>)", input(q.art || "", (v) => (q.art = v), { maxlength: 40 })));
       const save = async () => {
         const body = { ...q, options: q.options, clues: q.clues };
         if (q.id) await api("PUT", "questions/" + q.id, body); else await api("POST", "questions", body);
