@@ -25,6 +25,12 @@ history, played on phones. Third game of the Sin Alma games platform (next to si
 - **Content** Durable Object (`src/content.ts`): one global SQLite database for categories, questions and settings.
   Seeded once from `src/seed.ts` (8 categories, 193 questions). Later changes to the live database go into `contentUpdates()`.
 - Round templates and the host's custom setup: `src/rounds.ts`.
+- **Presentation Mode**: open `/?present` (or "Presentation Mode" on the home screen, or the TV chip in the
+  lobby, which opens `/?present=CODE`) on a TV, beamer or laptop. The screen joins the room as a spectator
+  (`{ t: "present" }` on the room socket, `view(null)` on the server) and hosts the quiz in a 16:9 layout: code + QR,
+  every question with options and Who-Am-I clues, Track ID audio, the reveal with who picked what, liner notes and
+  the leaderboard. It never sees an answer before the reveal, never counts as a player and can open a new room
+  itself; the first phone that joins becomes the host. Press F for fullscreen.
 - **Admin dashboard** at `/admin`, protected by the `ADMIN_TOKEN` secret: questions (all formats), categories, scoring and timers.
 - Home background: `node scripts/scene.mjs` → `public/img/home-scene.svg`. Logo: `python3 scripts/logo/make-logo.py scripts/logo/Bungee-Regular.ttf public/img/sintonic-logo.svg` (Bungee, SIL OFL).
 
