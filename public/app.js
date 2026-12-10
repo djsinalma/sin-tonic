@@ -2,7 +2,11 @@
 // this file only renders state and sends player actions.
 
 // Must match src/build.ts. A different server build makes the page reload itself.
-const BUILD = "2026-12-10.1";
+const BUILD = "2026-12-10.2";
+
+import * as Fx from "/fx.js?v=2026-12-10.2";
+// Sin Alma Radio lives on sinlash (one playlist for all three games).
+Fx.setRadio("https://sinlash.sinalma-official.workers.dev/audio/radio.json");
 
 const $app = document.getElementById("app");
 const $toast = document.getElementById("toast");
@@ -217,8 +221,10 @@ function connect() {
     else if (msg.t === "welcome") { session.pid = msg.pid; session.token = msg.token; saveSession(); }
     else if (msg.t === "state") {
       clockOffset = msg.serverNow - Date.now();
+      const prev = state;
       state = msg;
       render();
+      fxOnState(prev, state);
     }
     else if (msg.t === "error") {
       if (msg.code === "no_room" || msg.code === "full") { leave(); toast(msg.message, 4000); }
@@ -237,6 +243,7 @@ function leave() {
   ws?.close();
   if (session && !session.present) localStorage.removeItem(KEY + session.code);
   session = null; state = null; screenKey = "";
+  Fx.radio(false); Fx.duck(false); Fx.setRole("phone");
   document.body.classList.remove("is-present", "is-present-lobby");
   history.replaceState(null, "", location.pathname + (params.get("share") ? "?share=" + encodeURIComponent(params.get("share")) : ""));
   renderHome();
@@ -275,6 +282,7 @@ function tick() {
     s.textContent = n;
     s.classList.toggle("low", n <= 5);
   });
+  fxTick(Math.ceil(left / 1000));
 }
 requestAnimationFrame(tick);
 
@@ -575,13 +583,13 @@ function optionButtons(t, onPick) {
   const cls = t.format === "tf" ? "opts opts--tf" : t.format === "year" ? "opts opts--year" : "opts";
   return h("div", { class: cls }, t.options.map((o, i) => h("button", {
     class: `opt-btn ${mine === i ? "is-on" : ""} ${t.format === "tf" ? (i === 0 ? "opt-btn--true" : "opt-btn--false") : ""}`,
-    disabled: mine !== null, onclick: () => onPick(i),
+    disabled: mine !== null, "data-fx-tap": "off", onclick: () => onPick(i),
   }, t.format === "tf" || t.format === "year" ? null : h("span", { class: "opt-btn__key" }, LETTERS[i]), h("span", { class: "opt-btn__text" }, o))));
 }
 
 function renderQuestion() {
   const t = state.turn;
-  const pickOpt = (i) => { if (t.mine === null) send({ t: "answer", v: i }); };
+  const pickOpt = (i) => { if (t.mine === null) { Fx.fx("lock"); send({ t: "answer", v: i }); } };
   const parts = [hud(), metaRow(t), questionCard(t)];
   if (t.format === "who") parts.push(cluesBox(t));
   if (t.format === "closest") {
@@ -591,11 +599,12 @@ function renderQuestion() {
         const v = Number(String(inp.value).replace(/[\s,]/g, "").replace(/(\d)\.(\d{3})(?!\d)/g, "$1$2"));
         if (!inp.value.trim() || !Number.isFinite(v)) { toast("Type a number."); inp.focus(); return; }
         ui.draft = "";
+        Fx.fx("lock");
         send({ t: "answer", v });
       };
       inp.addEventListener("input", () => (ui.draft = inp.value));
       inp.addEventListener("keydown", (e) => e.key === "Enter" && go());
-      parts.push(h("div", { class: "closest" }, inp, t.unit ? h("span", { class: "closest__unit" }, t.unit) : null), h("button", { class: "btn", onclick: go }, "Lock it in"));
+      parts.push(h("div", { class: "closest" }, inp, t.unit ? h("span", { class: "closest__unit" }, t.unit) : null), h("button", { class: "btn", "data-fx-tap": "off", onclick: go }, "Lock it in"));
       setTimeout(() => inp.focus({ preventScroll: true }), 50);
     } else {
       parts.push(h("div", { class: "locked" }, h("div", { class: "locked__icon" }, "✓"), h("p", { class: "pixel" }, `${fmt(t.mine)} ${t.unit || ""}`), h("p", { class: "muted" }, "Locked in. Closest guess wins.")));
@@ -648,7 +657,12 @@ function renderReveal() {
         h("span", { class: "opt-btn__who" }, pickers.slice(0, 4).map((p) => avatar(p)), n ? h("span", { class: "pixel" }, `${Math.round((n / max) * 100)}%`) : null));
     })));
   }
-  parts.push(myResultCard(mine, state.round.multiplier));
+  // Scratch your own score free, like a lottery ticket. It reveals itself after a few seconds.
+  const rkey = `${state.gameNo}:${state.round.index}:${t.number}`;
+  const card = myResultCard(mine, state.round.multiplier);
+  if (card && ui.scratched !== rkey) {
+    parts.push(Fx.scratch(card, { label: "scratch your score", autoMs: 4000, onReveal: () => { ui.scratched = rkey; fxMyResult(mine); } }));
+  } else parts.push(card);
   const pct = st.answered ? Math.round((st.correct / st.answered) * 100) : 0;
   parts.push(h("div", { class: "statline" },
     h("span", { class: "pixel" }, `${st.correct}/${st.total} got it`), h("span", { class: "muted" }, `${pct}% correct`),
@@ -807,6 +821,7 @@ function startPresent(code) {
   session = { code, present: true };
   const u = new URL(location.href); u.searchParams.delete("room"); u.searchParams.set("present", code); history.replaceState(null, "", u);
   document.body.classList.add("is-present");
+  Fx.setRole("screen");
   keepAwake();
   connect();
 }
@@ -1058,6 +1073,65 @@ function renderPresent() {
   $app.replaceChildren(el);
 }
 
+// ---- sound + haptics ---------------------------------------------------------------------
+// The big screen carries Sin Alma Radio and the public moments (joins, reveals, winners).
+// Phones stay quiet except for their own moments: your answer, your score, your win.
+// Track-ID questions play their own audio, so the radio ducks under them.
+const fxMem = { dropRound: null, tick: "", hurry: "" };
+function fxOnState(prev, s) {
+  Fx.radio(true);
+  Fx.duck(s.phase === "question" && !!s.turn?.media);
+  const screen = !!s.screen;
+  const ph = s.phase, was = prev?.phase;
+  const newPhase = ph !== was || (prev && prev.gameNo !== s.gameNo);
+  const newTurn = s.turn?.number !== prev?.turn?.number;
+  const roundKey = `${s.gameNo}:${s.round?.index ?? "-"}`;
+  if (screen) {
+    const on = (l) => (l || []).filter((p) => p.connected).length;
+    if (prev && ph === "lobby" && was === "lobby") {
+      if (on(s.players) > on(prev.players)) Fx.sfx("join");
+      else if (on(s.players) < on(prev.players)) Fx.sfx("leave");
+    }
+    if (prev && ph === "question" && !newPhase && !newTurn) {
+      if (s.players.filter((p) => p.locked).length > prev.players.filter((p) => p.locked).length) Fx.sfx("tap");
+      if ((s.turn?.clues?.length || 0) > (prev.turn?.clues?.length || 0)) Fx.sfx("select");
+    }
+    if ((ph === "question" && (newPhase || newTurn)) || (ph === "intro" && newPhase)) Fx.sfx("whoosh");
+    if (ph === "reveal" && (newPhase || newTurn)) {
+      // First reveal of a round: the full drop. Afterwards just the hit.
+      if (fxMem.dropRound !== roundKey) { fxMem.dropRound = roundKey; Fx.drop(); } else Fx.sfx("impact");
+      Fx.sfx(s.turn?.stats?.correct ? "win" : "wrong", 0.9);
+    }
+    if (newPhase && ph === "results") Fx.sfx("reveal");
+    if (newPhase && ph === "final") { Fx.drop(); Fx.sfx("win", 0.9); Fx.sfx("crown", 1.8); }
+    return;
+  }
+  const meP = s.players.find((p) => p.id === s.me);
+  if (!meP) return;
+  if ((ph === "question" && (newPhase || newTurn)) || (ph === "intro" && newPhase)) Fx.haptic("select");
+  if (prev && ph === "question" && !newTurn && (s.turn?.clues?.length || 0) > (prev.turn?.clues?.length || 0)) Fx.haptic("tap");
+  if (newPhase && ph === "final") {
+    const top = Math.max(...s.players.map((p) => p.score));
+    setTimeout(() => Fx.fx(meP.score === top ? "win" : "reveal"), 400);
+  }
+}
+// Your own result: played when you scratch it free (or it reveals itself).
+function fxMyResult(res) {
+  if (!res || res.v === null || (!res.correct && !res.pts)) Fx.fx("wrong");
+  else if (res.correct) Fx.fx(res.streak ? "crown" : "win");
+  else Fx.fx("reveal");
+}
+// Countdown: the big screen ticks through the last 5 seconds; a phone that still owes an answer buzzes at 5.
+function fxTick(n) {
+  if (!state || state.phase !== "question") return;
+  const key = `${state.gameNo}:${state.round?.index}:${state.turn?.number ?? ""}`;
+  if (state.screen) {
+    if (n >= 1 && n <= 5 && fxMem.tick !== key + n) { fxMem.tick = key + n; Fx.sfx(n === 1 ? "tickLast" : "tick"); }
+    return;
+  }
+  if (state.turn?.mine === null && n === 5 && fxMem.hurry !== key) { fxMem.hurry = key; Fx.haptic("hurry"); }
+}
+
 // ---- render dispatch -----------------------------------------------------------------
 function keyFor(s) {
   const r = s.round;
@@ -1101,6 +1175,8 @@ function render() {
 const bootCode = (params.get("room") || "").toUpperCase();
 const presentCode = (params.get("present") || "").toUpperCase().replace(/[^A-Z]/g, "");
 const saved = bootCode && loadSession(bootCode);
+Fx.mount();
+Fx.autoTap();
 if (presentCode.length === 4) startPresent(presentCode);
 else if (params.has("present")) renderPresentSetup();
 else if (saved?.pid) { session = saved; connect(); } else renderHome();
