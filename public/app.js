@@ -2,7 +2,7 @@
 // this file only renders state and sends player actions.
 
 // Must match src/build.ts. A different server build makes the page reload itself.
-const BUILD = "2026-12-07.2";
+const BUILD = "2026-12-10.1";
 
 const $app = document.getElementById("app");
 const $toast = document.getElementById("toast");
@@ -204,7 +204,7 @@ function connect() {
   ws = new WebSocket(`${proto}://${location.host}/api/rooms/${session.code}/ws`);
   ws.onopen = () => {
     retry = 0;
-    ws.send(JSON.stringify({ t: "join", name: session.name, pid: session.pid, token: session.token }));
+    ws.send(JSON.stringify(session.present ? { t: "present" } : { t: "join", name: session.name, pid: session.pid, token: session.token }));
   };
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
@@ -213,7 +213,8 @@ function connect() {
       const key = KEY + "reloaded:" + msg.build;
       if (!sessionStorage.getItem(key)) { sessionStorage.setItem(key, "1"); location.reload(); return; }
     }
-    if (msg.t === "welcome") { session.pid = msg.pid; session.token = msg.token; saveSession(); }
+    if (msg.t === "welcome" && msg.screen) { /* Presentation Mode: nothing to remember */ }
+    else if (msg.t === "welcome") { session.pid = msg.pid; session.token = msg.token; saveSession(); }
     else if (msg.t === "state") {
       clockOffset = msg.serverNow - Date.now();
       state = msg;
@@ -234,8 +235,9 @@ function connect() {
 function leave() {
   wantSocket = false;
   ws?.close();
-  if (session) localStorage.removeItem(KEY + session.code);
+  if (session && !session.present) localStorage.removeItem(KEY + session.code);
   session = null; state = null; screenKey = "";
+  document.body.classList.remove("is-present", "is-present-lobby");
   history.replaceState(null, "", location.pathname + (params.get("share") ? "?share=" + encodeURIComponent(params.get("share")) : ""));
   renderHome();
 }
@@ -376,6 +378,10 @@ function renderHome() {
         h("li", {}, h("span", { class: "pixel" }, "04"), h("span", {}, "Harder questions score more. Fast answers and streaks earn bonus points. The final round counts double.")),
       ),
     ),
+    h("button", { class: "card present-entry", onclick: () => renderPresentSetup() },
+      tvIcon("tv--lg"),
+      h("span", {}, h("span", { class: "eyebrow" }, "Presentation Mode"), h("span", { class: "present-entry__txt" }, "Cast the quiz to a TV or beamer. This screen hosts, everyone answers on their phone.")),
+      h("span", { class: "pixel muted" }, ">")),
     h("p", { class: "foot" }, h("a", { href: "https://sinalma.berlin", target: "_blank", rel: "noopener" }, "a sin alma game · sin in paradise")),
   ));
 }
@@ -459,6 +465,7 @@ function renderLobby() {
       qrBox(shareUrl),
       h("button", { class: "btn btn--ghost btn--small", onclick: share }, "Invite friends"),
     ),
+    presentChip(),
     h("div", { class: "card select" },
       h("span", { class: "eyebrow" }, "Choose your character"),
       h("div", { class: "select__hero" },
@@ -739,11 +746,323 @@ function renderFinal() {
   );
 }
 
+// ---- Presentation Mode ------------------------------------------------------------------
+// A big screen (TV, beamer, laptop on HDMI) that hosts the pub quiz without playing: room code + QR,
+// every question with its options and clues, the reveal with who picked what, and the leaderboard.
+// Players answer on their phones.
+const TV_SVG = '<svg viewBox="0 0 24 20" aria-hidden="true"><rect x="1.5" y="1.5" width="21" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 19h10M12 15v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6 6h4M6 9.5h7" stroke="#fc048c" stroke-width="2" stroke-linecap="round"/></svg>';
+function tvIcon(cls = "") { const el = h("span", { class: `tv ${cls}` }); el.innerHTML = TV_SVG; return el; }
+const presentUrl = (code) => `${location.origin}/?present=${code}${params.get("share") ? "&share=" + encodeURIComponent(params.get("share")) : ""}`;
+const joinUrl = () => `${SHARE_BASE}${SHARE_BASE.includes("?") ? "&" : "?"}room=${state.code}`;
+const shortUrl = (u) => { try { const x = new URL(u); return (x.host + x.pathname).replace(/\/$/, ""); } catch { return u; } };
+const LOGO = () => `/img/sintonic-logo.svg?v=${BUILD}`;
+function qrSvg(text) {
+  if (typeof qrcode !== "function") return "";
+  const qr = qrcode(0, "M"); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), q = 2;
+  let d = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + q} ${r + q}h1v1h-1z`;
+  return `<svg viewBox="0 0 ${n + q * 2} ${n + q * 2}" shape-rendering="crispEdges" role="img" aria-label="QR code to join"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#121212"/></svg>`;
+}
+
+// Chip in the phone lobby: open the room on a TV, and see whether a screen is connected.
+function presentChip() {
+  const on = (state.screens || 0) > 0;
+  return h("div", { class: `present-chip ${on ? "is-on" : ""}` },
+    tvIcon(),
+    h("span", { class: "present-chip__txt" }, h("b", {}, "Presentation Mode"), h("span", { class: "muted" }, on ? " · screen connected" : " · show the quiz on a TV or beamer")),
+    h("a", { class: "btn btn--ghost btn--small", href: presentUrl(state.code), target: "_blank", rel: "noopener" }, on ? "Open again" : "Open"));
+}
+
+function renderPresentSetup() {
+  $app.replaceChildren();
+  document.body.classList.add("is-home");
+  const codeIn = h("input", { class: "input input--code", maxlength: 4, placeholder: "CODE", autocapitalize: "characters", autocomplete: "off", value: (params.get("room") || "").toUpperCase() });
+  const go = async (code) => {
+    code = String(code || "").toUpperCase().replace(/[^A-Z]/g, "");
+    if (code.length !== 4) return toast("Room codes have 4 letters.");
+    const res = await fetch(`/api/rooms/${code}`).then((r) => r.json()).catch(() => null);
+    if (!res?.exists) return toast("Room not found. Check the code.");
+    startPresent(code);
+  };
+  const create = async () => {
+    const res = await fetch("/api/rooms", { method: "POST" }).then((r) => r.json()).catch(() => null);
+    if (!res?.code) return toast("Couldn't open a room. Try again.");
+    startPresent(res.code);
+  };
+  $app.append(h("section", { class: "screen" },
+    h("div", { class: "row", style: "justify-content:space-between" }, h("span", { class: "eyebrow" }, "presentation mode"), h("button", { class: "link", onclick: () => renderHome() }, "Back")),
+    h("div", { class: "logo" }, h("h1", { class: "logo__mark" }, h("img", { src: LOGO(), alt: "SIN & TONIC", width: 640, height: 236 }))),
+    h("div", { class: "card home-join" },
+      h("div", { class: "row" }, tvIcon("tv--lg"), h("p", { style: "margin:0" }, "Put this screen on a TV or beamer. It doesn't play: it shows the room code, every question, the clues, the answers and the leaderboard while everyone answers on their phone. Track IDs play their audio here.")),
+      h("button", { class: "btn", onclick: create }, "Open a new room on this screen"),
+      h("div", { class: "divider pixel" }, "or show a room"),
+      h("div", { class: "row" }, codeIn, h("button", { class: "btn btn--ghost", style: "width:auto;flex:none", onclick: () => go(codeIn.value) }, "Show")),
+      h("p", { class: "muted", style: "font-size:13px;margin:0" }, "Tip: press F for fullscreen. The first player who joins becomes the host and starts the quiz."),
+    ),
+  ));
+}
+
+function startPresent(code) {
+  session = { code, present: true };
+  const u = new URL(location.href); u.searchParams.delete("room"); u.searchParams.set("present", code); history.replaceState(null, "", u);
+  document.body.classList.add("is-present");
+  keepAwake();
+  connect();
+}
+
+// Keep the TV from going to sleep while the game runs.
+async function keepAwake() {
+  try { keepAwake.lock = await navigator.wakeLock?.request("screen"); } catch { /* not supported */ }
+}
+document.addEventListener("visibilitychange", () => { if (session?.present && document.visibilityState === "visible") keepAwake(); });
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+}
+document.addEventListener("keydown", (e) => { if (session?.present && (e.key === "f" || e.key === "F") && !e.target.closest?.("input,textarea")) toggleFullscreen(); });
+
+const pAv = (p) => h("img", { src: avSrc(p.avatar), alt: "" });
+
+function pBar() {
+  const idx = state.round ? state.round.index : -1;
+  const inGame = state.phase !== "lobby" && state.phase !== "final";
+  return h("header", { class: "pres__bar" },
+    h("img", { class: "pres__logo", src: LOGO(), alt: "SIN & TONIC" }),
+    inGame ? h("div", { class: "pips pres__pips" }, state.plan.map((r, i) => h("span", { class: `pip ${i < idx ? "done" : i === idx ? "now" : ""} ${r.multiplier > 1 ? "pip--x2" : ""}` }))) : null,
+    inGame && state.round ? h("span", { class: "pres__round" }, `Round ${idx + 1}/${state.plan.length} · ${state.round.name}${state.turn ? ` · Q${state.turn.number}/${state.round.total}` : ""}`) : h("span"),
+    h("span", { class: "grow" }),
+    state.phaseEndsAt && inGame ? h("span", { class: "pres__secs secs", "data-secs": "" }, "") : null,
+    state.phase !== "lobby" ? h("span", { class: "pres__code" }, h("span", { class: "muted" }, shortUrl(SHARE_BASE) + " · "), h("b", {}, state.code)) : null,
+    h("button", { class: "pres__fs", onclick: toggleFullscreen, title: "Fullscreen (F)", "aria-label": "Fullscreen" }, "⛶"),
+  );
+}
+
+function pFrame(phase, ...stage) {
+  return h("section", { class: `pres pres--${phase}` },
+    pBar(),
+    h("main", { class: "pres__stage" }, ...stage),
+    state.phaseEndsAt && phase !== "lobby" ? h("div", { class: "timer pres__timer" }, h("div", { class: "timer__bar", "data-timer-bar": "" })) : null,
+  );
+}
+
+function pPlayer(p, { done = null, sub = null, big = false } = {}) {
+  return h("div", { class: `pp ${big ? "pp--big" : ""} ${p.connected ? "" : "off"} ${done === true ? "is-done" : done === false ? "is-wait" : ""}` },
+    h("span", { class: "pp__av av-wrap" }, pAv(p), done === true ? h("span", { class: "pp__ok" }, "✓") : null),
+    h("span", { class: "pp__name" }, p.id === state.hostId && state.phase === "lobby" ? "★ " : "", p.name),
+    sub != null ? h("span", { class: "pp__sub" }, sub) : null);
+}
+
+function pLobby() {
+  const players = state.players.filter((p) => p.connected);
+  const host = byId(state.hostId);
+  const qr = h("div", { class: "pres__qr" }); qr.innerHTML = qrSvg(joinUrl());
+  const o = state.options;
+  const chosen = new Set(o.categoryIds || []);
+  const cats = (ui.categories || []).filter((d) => chosen.has(d.id));
+  if (!ui.categories) { ui.categories = []; fetch("/api/categories").then((r) => r.json()).then((c) => { ui.categories = c; screenKey = ""; render(); }).catch(() => {}); }
+  return pFrame("lobby",
+    h("div", { class: "pres__join" },
+      h("span", { class: "eyebrow" }, "scan to join"),
+      qr,
+      h("span", { class: "pres__or muted" }, "or go to ", h("b", {}, shortUrl(SHARE_BASE)), " and enter"),
+      h("span", { class: "pres__bigcode" }, state.code),
+    ),
+    h("div", { class: "pres__side" },
+      h("div", { class: "row", style: "justify-content:space-between" },
+        h("span", { class: "pres__h" }, state.gameNo ? "back at the bar" : "tonight's quizzers"),
+        h("span", { class: "pres__count" }, `${players.length}/12`)),
+      players.length
+        ? h("div", { class: "pres__roster" }, players.map((p) => pPlayer(p, { big: true })))
+        : h("p", { class: "pres__empty muted" }, "Nobody here yet. Grab your phone and scan the code."),
+      h("div", { class: "pres__info" },
+        h("p", {}, players.length ? (host ? `${host.name} starts the quiz on their phone.` : "Ready when you are.") : "1 to 12 players. Teams welcome: share a phone."),
+        h("ol", { class: "pres__runorder" }, state.plan.map((r, i) => h("li", {}, h("span", { class: "pixel" }, pad2(i + 1)), r.name, r.multiplier > 1 ? h("span", { class: "tag tag--pink" }, `x${r.multiplier}`) : null))),
+        h("p", { class: "muted" }, `${state.plan.length * o.perRound} questions · `, cats.length ? cats.map((d) => d.name).join(" · ") : "all categories", ` · ${o.scoring} scoring`),
+      ),
+    ),
+  );
+}
+
+function pIntro() {
+  const r = state.round;
+  return pFrame("intro",
+    h("div", { class: "pres__center" },
+      h("span", { class: "intro__num" }, `Round ${pad2(r.index + 1)} / ${pad2(state.plan.length)}`),
+      h("h2", { class: "intro__title pres__title" }, r.name),
+      r.multiplier > 1 ? h("span", { class: "x2badge pres__x2" }, `x${r.multiplier} points`) : null,
+      h("p", { class: "pres__rules" }, r.tagline),
+      h("p", { class: "pixel muted" }, `${r.total} questions · ${r.difficulties.map((d) => DIFF_LABEL[d]).join(" · ")}`),
+      h("span", { class: "pixel muted" }, "get ready ", h("span", { "data-secs": "" }, "")),
+    ));
+}
+
+function pMeta(t) {
+  return h("div", { class: "pq-meta" },
+    h("span", { class: `tag tag--fmt fmt--${t.format}` }, FORMAT_LABEL[t.format]),
+    h("span", { class: "tag" }, t.category),
+    h("span", { class: `tag diff--${t.difficulty}` }, DIFF_LABEL[t.difficulty]),
+    h("span", { class: "tag tag--pink" }, `${fmt(t.points)} pts`));
+}
+
+function pQuestionHead(t) {
+  return h("div", { class: "pres__duelhead" },
+    pMeta(t),
+    t.format === "track" ? h("span", { class: "trackid", "aria-hidden": "true" }, h("span", { class: "trackid__disc" }), h("span", { class: "pixel" }, "track id")) : null,
+    h("p", { class: "pres__prompt" }, t.format === "who" ? "Who am I?" : t.prompt),
+    t.unit && t.format === "closest" ? h("p", { class: "pres__rules" }, `Answer in ${t.unit}. Closest guess wins.`) : null,
+    t.explain ? h("p", { class: "pq-explain" }, h("b", {}, "What's that? "), t.explain) : null);
+}
+
+function pClues(t) {
+  return h("ol", { class: "pq-clues" }, Array.from({ length: t.clueCount }, (_, i) => {
+    const c = t.clues[i];
+    return h("li", { class: c ? "is-on" : "" }, h("span", { class: "pixel" }, pad2(i + 1)), h("span", {}, c || "…"));
+  }));
+}
+
+function pLocks() {
+  const people = state.players.filter((p) => p.connected || p.locked);
+  return h("div", { class: "pres__voters" }, h("span", { class: "pres__h" }, `${people.filter((p) => p.locked).length}/${people.length} locked in`), people.map((p) => pPlayer(p, { done: p.locked })));
+}
+
+function pQuestion() {
+  const t = state.turn;
+  const body = [];
+  if (t.format === "who") body.push(pClues(t));
+  if (t.format === "closest") body.push(h("div", { class: "pres__center" }, h("div", { class: "pq-closest" }, "?", t.unit ? h("span", {}, t.unit) : null), h("p", { class: "pres__rules" }, "Type your guess on your phone.")));
+  else body.push(h("div", { class: `pq-opts pq-opts--${t.format} n${t.options.length}` }, t.options.map((o, i) => h("div", { class: "pq-opt", style: `animation-delay:${0.15 + i * 0.1}s` },
+    t.format === "tf" || t.format === "year" ? null : h("span", { class: "pq-opt__key" }, LETTERS[i]), h("span", {}, o)))));
+  return pFrame("question",
+    pQuestionHead(t),
+    t.media ? h("audio", { class: "pq-audio", src: t.media, controls: true, autoplay: true, preload: "auto" }) : null,
+    ...body,
+    pLocks());
+}
+
+function pReveal() {
+  const t = state.turn;
+  const st = t.stats || { picks: [], answered: 0, correct: 0, total: 0 };
+  const results = t.results || {};
+  const body = [];
+  if (t.format === "who") body.push(pClues(t));
+  if (t.format === "closest") {
+    const guesses = Object.entries(results).filter(([, r]) => r.v !== null).sort((a, b) => a[1].dist - b[1].dist);
+    body.push(h("div", { class: "pres__cols" },
+      h("div", { class: "pres__aside" }, h("span", { class: "eyebrow" }, "the answer"), h("div", { class: "pq-closest is-answer" }, fmt(t.answer), t.unit ? h("span", {}, t.unit) : null)),
+      h("ol", { class: "pres__board" }, guesses.slice(0, 4).map(([id, r], i) => h("li", { class: r.rank === 1 ? "first" : "", style: `animation-delay:${i * 0.08}s` },
+        h("span", { class: "rank" }, pad2(r.rank)), h("span", { class: "av-wrap" }, pAv(byId(id) || { avatar: "" })), h("span", { class: "nm" }, nameOf(id)),
+        h("span", { class: "gain" }, `${fmt(r.v)} ${r.dist ? "±" + fmt(r.dist) : "exact"}`), h("span", { class: "pts" }, r.pts ? `+${fmt(r.pts)}` : "0"))))));
+  } else {
+    const max = Math.max(1, st.answered);
+    body.push(h("div", { class: `pq-opts pq-opts--${t.format} n${t.options.length}` }, t.options.map((o, i) => {
+      const n = st.picks[i] || 0;
+      const right = i === t.answer;
+      const pickers = Object.entries(results).filter(([, r]) => r.v === i).map(([id]) => byId(id)).filter(Boolean);
+      return h("div", { class: `pq-opt is-revealed ${right ? "is-right" : ""}` },
+        h("span", { class: "pq-opt__bar", style: `transform:scaleX(${(n / max).toFixed(3)})` }),
+        t.format === "tf" || t.format === "year" ? null : h("span", { class: "pq-opt__key" }, right ? "✓" : LETTERS[i]),
+        h("span", {}, o),
+        h("span", { class: "pq-opt__who" }, pickers.slice(0, 6).map(pAv), n ? h("b", {}, `${Math.round((n / max) * 100)}%`) : null));
+    })));
+  }
+  const side = [];
+  if (t.fact || t.art) side.push(h("div", { class: "pq-fact" },
+    t.art ? h("img", { class: `pq-fact__art ${t.art.startsWith("p-") ? "is-portrait" : ""}`, src: `/img/art/${t.art}.svg?v=${BUILD}`, alt: "", onerror: (e) => e.target.remove() }) : null,
+    h("div", {}, h("span", { class: "eyebrow" }, t.format === "who" ? t.options[t.answer] : "liner notes"), t.fact ? h("p", {}, t.fact) : null)));
+  if (t.format !== "closest") side.push(h("div", { class: "pq-stat" },
+    h("b", {}, `${st.correct}/${st.total} got it`),
+    st.fastest ? h("span", {}, "⚡ fastest: ", h("b", {}, nameOf(st.fastest))) : null,
+    ...Object.entries(results).filter(([, r]) => r.pts).sort((a, b) => b[1].pts - a[1].pts).slice(0, 4).map(([id, r]) => h("span", { class: "pq-stat__p" }, pAv(byId(id) || {}), nameOf(id), h("b", {}, `+${fmt(r.pts)}`)))));
+  return pFrame("reveal",
+    pQuestionHead({ ...t, explain: "" }),
+    ...body,
+    h("div", { class: "pq-under" }, side));
+}
+
+function pBoard(gainKey, limit = 12) {
+  const sorted = [...state.players].filter((p) => p.connected || p.score).sort((a, b) => b.score - a.score).slice(0, limit);
+  let rank = 0, last = null;
+  return h("ol", { class: `pres__board ${sorted.length > 6 ? "two" : ""}` }, sorted.map((p, i) => {
+    if (p.score !== last) { rank = i + 1; last = p.score; }
+    const gain = gainKey === "round" ? p.gained : 0;
+    return h("li", { class: `${rank === 1 && p.score > 0 ? "first" : ""}`, style: `animation-delay:${i * 0.08}s` },
+      h("span", { class: "rank" }, pad2(rank)),
+      h("span", { class: "av-wrap" }, pAv(p), rank === 1 && p.score > 0 ? crownIcon("crown--on") : null),
+      h("span", { class: "nm" }, p.name, p.streak >= 3 ? ` 🔥${p.streak}` : ""),
+      gain ? h("span", { class: "gain" }, `+${fmt(gain)}`) : null,
+      h("span", { class: "pts" }, fmt(p.score)));
+  }));
+}
+
+function pResults() {
+  const r = state.round;
+  const lastRound = r.index + 1 >= state.plan.length;
+  const best = [...state.players].sort((a, b) => (b.gained || 0) - (a.gained || 0))[0];
+  return pFrame("results",
+    h("div", { class: "pres__cols" },
+      h("div", { class: "pres__main" }, h("span", { class: "eyebrow" }, `Round ${r.index + 1} · ${r.name} · done`), h("h2", { class: "pres__headline" }, "leaderboard"), pBoard("round")),
+      h("div", { class: "pres__aside" },
+        best && best.gained > 0 ? [
+          h("span", { class: "av-wrap pres__hero" }, pAv(best)),
+          h("span", { class: "eyebrow" }, "round winner"),
+          h("h2", { class: "podium__name" }, best.name),
+          h("p", { class: "pres__rules" }, `+${fmt(best.gained)} this round`),
+        ] : h("p", { class: "pres__rules" }, "Tough round. Nobody scored."),
+        h("p", { class: "pixel muted" }, lastRound ? "final scores incoming" : `next up: ${state.plan[r.index + 1]?.name ?? ""}`),
+      )));
+}
+
+function pFinal() {
+  const sorted = [...state.players].sort((a, b) => b.score - a.score);
+  const top = sorted[0]?.score ?? 0;
+  const winners = sorted.filter((p) => p.score === top);
+  if (ui.confettiGame !== state.gameNo) { ui.confettiGame = state.gameNo; setTimeout(confetti, 200); }
+  const list = awards(state.players).slice(0, 4);
+  return pFrame("final",
+    h("div", { class: "pres__cols" },
+      h("div", { class: "pres__main podium" },
+        h("span", { class: "podium__crown" }, winners.length > 1 ? "shared victory" : "quiz champion"),
+        h("div", { class: "podium__avatars" }, winners.map((w) => h("span", { class: "av-wrap pres__hero" }, pAv(w), crownIcon("crown--xl")))),
+        h("h2", { class: "podium__name pres__title" }, winners.map((w) => w.name).join(" & ")),
+        h("p", { class: "pixel muted" }, `${fmt(top)} points · sin in paradise`),
+        list.length ? h("ul", { class: "pq-awards" }, list.map(([icon, title, who, note]) => h("li", {}, h("span", { class: "pq-awards__i" }, icon), h("span", {}, h("b", {}, title), h("span", { class: "muted" }, ` ${who.map((p) => p.name).join(" & ")} · ${note}`))))) : null),
+      h("div", { class: "pres__aside" }, h("span", { class: "pres__h" }, "final rankings"), pBoard(null),
+        h("p", { class: "muted" }, "The host can start a rematch on their phone."))));
+}
+
+function presentKey(s) {
+  const r = s.round;
+  const ppl = JSON.stringify(s.players.map((p) => [p.id, p.connected, p.name, p.avatar, p.locked, p.score]));
+  return `P:${s.phase}:${r?.index ?? "-"}:${s.gameNo}:${s.turn?.number ?? ""}:${ppl}:${s.turn?.clues?.length ?? 0}:${s.hostId}:${JSON.stringify(s.options)}:${ui.categories?.length || 0}`;
+}
+
+function renderPresent() {
+  const key = presentKey(state);
+  if (key === screenKey) return;
+  const samePhase = screenKey.split(":").slice(0, 5).join(":") === key.split(":").slice(0, 5).join(":");
+  screenKey = key;
+  document.body.classList.remove("is-home");
+  document.body.classList.add("is-present");
+  document.body.classList.toggle("is-present-lobby", state.phase === "lobby");
+  if (!samePhase) {
+    tick.total = state.phaseEndsAt ? Math.max(1, state.phaseEndsAt - (Date.now() + clockOffset)) : 1;
+    if (state.phase === "question" && state.turn?.startedAt) tick.total = Math.max(1, state.turn.endsAt - state.turn.startedAt);
+  }
+  const view = { lobby: pLobby, intro: pIntro, question: pQuestion, reveal: pReveal, results: pResults, final: pFinal }[state.phase];
+  // Keep a playing Track ID running while the screen refreshes for locks and clues.
+  const audio = samePhase ? $app.querySelector("audio") : null;
+  const el = view();
+  if (samePhase) el.classList.add("no-anim");
+  if (audio) el.querySelector("audio")?.replaceWith(audio);
+  $app.replaceChildren(el);
+}
+
 // ---- render dispatch -----------------------------------------------------------------
 function keyFor(s) {
   const r = s.round;
   const base = `${s.phase}:${r?.index ?? "-"}:${s.gameNo}`;
-  if (s.phase === "lobby") return base + ":" + JSON.stringify(s.players.map((p) => [p.id, p.connected, p.name, p.avatar])) + s.hostId + (ui.categories?.length || 0) + JSON.stringify(s.options) + ui.infoCat;
+  if (s.phase === "lobby") return base + ":" + JSON.stringify(s.players.map((p) => [p.id, p.connected, p.name, p.avatar])) + s.hostId + (ui.categories?.length || 0) + JSON.stringify(s.options) + ui.infoCat + ":" + (s.screens || 0);
   if (s.phase === "question") return base + `:${s.turn?.number}:${s.turn?.mine}:${s.turn?.clues?.length}:${s.hostId}`;
   if (s.phase === "reveal") return base + `:${s.turn?.number}:${s.hostId}`;
   return base + ":" + s.hostId;
@@ -751,6 +1070,7 @@ function keyFor(s) {
 
 function render() {
   if (!state) return;
+  if (state.screen) return renderPresent();
   const key = keyFor(state);
   if (key !== screenKey) {
     const prevPhase = screenKey.split(":").slice(0, 2).join(":");
@@ -779,8 +1099,11 @@ function render() {
 
 // ---- boot -----------------------------------------------------------------------------
 const bootCode = (params.get("room") || "").toUpperCase();
+const presentCode = (params.get("present") || "").toUpperCase().replace(/[^A-Z]/g, "");
 const saved = bootCode && loadSession(bootCode);
-if (saved?.pid) { session = saved; connect(); } else renderHome();
+if (presentCode.length === 4) startPresent(presentCode);
+else if (params.has("present")) renderPresentSetup();
+else if (saved?.pid) { session = saved; connect(); } else renderHome();
 setInterval(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "ping" })); }, 25000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && session && wantSocket && (!ws || ws.readyState >= 2)) { retry = 0; connect(); }
