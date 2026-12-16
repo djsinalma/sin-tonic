@@ -673,3 +673,7 @@ body.is-present:hover { cursor: default; }
 .pres--reveal .pq-fact, .pres--reveal .pq-stat { padding: calc(var(--u) * 1.4) calc(var(--u) * 2.2); }
 .pres--reveal .pq-stat { gap: calc(var(--u) * 0.5); }
 .pres--reveal .pq-under { max-height: 24vh; }
+
+/* Film-style avatar photos (2026-12-16): square renders shown as circles everywhere. */
+img[src*="/img/avatars/"] { border-radius: 50%; object-fit: cover; aspect-ratio: 1; }
+.select__opt img { border-radius: 50%; }

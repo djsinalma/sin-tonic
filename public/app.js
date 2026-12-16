@@ -2,9 +2,9 @@
 // this file only renders state and sends player actions.
 
 // Must match src/build.ts. A different server build makes the page reload itself.
-const BUILD = "2026-12-10.3";
+const BUILD = "2026-12-16.1";
 
-import * as Fx from "/fx.js?v=2026-12-10.3";
+import * as Fx from "/fx.js?v=2026-12-16.1";
 // Sin Alma Radio lives on sinlash (one playlist for all three games).
 Fx.setRadio("https://sinlash.sinalma-official.workers.dev/audio/radio.json");
 
@@ -49,7 +49,7 @@ const avatar = (p, size) => p.avatar
   : h("span", { class: `avatar c${p.color % 8}`, "aria-hidden": "true" }, (p.name || "?")[0].toUpperCase());
 
 // Avatar art URL, versioned so phones never keep showing an old drawing.
-function avSrc(id) { return `/img/avatars/${id}.svg?v=${BUILD}`; }
+function avSrc(id) { return `/img/avatars/${id}.webp?v=${BUILD}`; }
 const CROWN_SVG = '<svg viewBox="0 0 24 18" aria-hidden="true"><path d="M2 16 L1 4 L7 9 L12 1 L17 9 L23 4 L22 16Z" fill="#ffd84a" stroke="#121212" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="11" r="1.8" fill="#fc048c"/></svg>';
 function crownIcon(cls = "") { const el = h("span", { class: `crown ${cls}` }); el.innerHTML = CROWN_SVG; return el; }
 
@@ -63,8 +63,20 @@ const ROSTER = [
   },
   {
     "id": "fur-fifi",
-    "name": "Fur Fifi",
+    "name": "SixSeven",
     "tag": "Arrived Friday, leaves Tuesday",
+    "crown": "queen"
+  },
+  {
+    "id": "tracksuit-tobi",
+    "name": "Parasexx",
+    "tag": "Whistle at every drop",
+    "crown": "king"
+  },
+  {
+    "id": "kinky-karo",
+    "name": "Kinky K",
+    "tag": "Knows every darkroom by name, position and taste.",
     "crown": "queen"
   },
   {
@@ -74,14 +86,8 @@ const ROSTER = [
     "crown": "queen"
   },
   {
-    "id": "tracksuit-tobi",
-    "name": "Tracksuit Tobi",
-    "tag": "Whistle at every drop",
-    "crown": "king"
-  },
-  {
     "id": "afterhours-andy",
-    "name": "Afterhours Andy",
+    "name": "Afterhours Arti",
     "tag": "Still going, somehow",
     "crown": "king"
   },
@@ -90,12 +96,6 @@ const ROSTER = [
     "name": "Wodka Willy",
     "tag": "Just one more round",
     "crown": "king"
-  },
-  {
-    "id": "kinky-karo",
-    "name": "Kinky Karo",
-    "tag": "Knows every darkroom by name, position and taste.",
-    "crown": "queen"
   },
   {
     "id": "hinge-heidi",
@@ -123,7 +123,7 @@ const ROSTER = [
   },
   {
     "id": "promiscuous-phil",
-    "name": "Promiscuous Phil",
+    "name": "Promiscuous P",
     "tag": "Shirt off by the second drop",
     "crown": "king"
   },
@@ -134,21 +134,21 @@ const ROSTER = [
     "crown": "queen"
   },
   {
-    "id": "vesper",
-    "name": "Vesper",
-    "tag": "Only comes out after dark",
+    "id": "rambling-rosalie",
+    "name": "Rambling Rosalie",
+    "tag": "Long story short... it's not short",
     "crown": "queen"
   },
   {
     "id": "ursa",
-    "name": "Ursa",
+    "name": "Kuma",
     "tag": "Free hugs, all night long",
     "crown": "queen"
   },
   {
-    "id": "rambling-rosalie",
-    "name": "Rambling Rosalie",
-    "tag": "Long story short... it's not short",
+    "id": "vesper",
+    "name": "Vesper",
+    "tag": "Only comes out after dark",
     "crown": "queen"
   }
 ];
