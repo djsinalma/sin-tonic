@@ -2,15 +2,15 @@
 // this file only renders state and sends player actions.
 
 // Must match src/build.ts. A different server build makes the page reload itself.
-const BUILD = "2026-12-19.1";
+const BUILD = "2026-12-19.3";
 
-import * as Fx from "/fx.js?v=2026-12-19.1";
-import * as Stage from "/stage.js?v=2026-12-19.1";
+import * as Fx from "/kit/fx.js?v=2026-12-19.3";
+import { h, toast, confetti, qrSvg, keepAwake, toggleFullscreen } from "/kit/kit.js?v=2026-12-19.3";
+import * as Stage from "/kit/stage.js?v=2026-12-19.3";
 // Sin Radio lives on sinlash (one playlist for all three games).
 Fx.setRadio("https://sinlash.sinalma-official.workers.dev/audio/radio.json");
 
 const $app = document.getElementById("app");
-const $toast = document.getElementById("toast");
 const params = new URLSearchParams(location.search);
 // When embedded in the shop, the theme passes the page URL so invite links point to the shop.
 const SHARE_BASE = params.get("share") || location.origin + location.pathname;
@@ -27,18 +27,6 @@ let wantSocket = false;
 let ui = { categories: null, infoCat: null, draft: "" };
 
 // ---- helpers ------------------------------------------------------------------
-function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v == null || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "html") el.innerHTML = v; // only ever used with static strings
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
-  return el;
-}
 const pad2 = (n) => String(n).padStart(2, "0");
 const me = () => state?.players.find((p) => p.id === state.me);
 const isHost = () => state && state.hostId === state.me;
@@ -188,12 +176,6 @@ function pack(c, { selected = false, onclick = null } = {}) {
   );
 }
 
-function toast(msg, ms = 2600) {
-  $toast.textContent = msg;
-  $toast.hidden = false;
-  clearTimeout(toast.t);
-  toast.t = setTimeout(() => ($toast.hidden = true), ms);
-}
 
 function saveSession() { if (session) localStorage.setItem(KEY + session.code, JSON.stringify(session)); localStorage.setItem(KEY + "name", session?.name || ""); }
 function loadSession(code) { try { return JSON.parse(localStorage.getItem(KEY + code) || "null"); } catch { return null; } }
@@ -312,20 +294,6 @@ function barScene(players) {
   );
 }
 
-function confetti() {
-  const box = h("div", { class: "confetti", "aria-hidden": "true" });
-  const colors = ["#fc048c", "#00e0ff", "#ffffff", "#fc048c"];
-  for (let i = 0; i < 70; i++) {
-    const s = h("i");
-    s.style.left = Math.random() * 100 + "vw";
-    s.style.background = colors[i % colors.length];
-    s.style.animationDuration = 2.2 + Math.random() * 2.5 + "s";
-    s.style.animationDelay = Math.random() * 0.8 + "s";
-    box.append(s);
-  }
-  document.body.append(box);
-  setTimeout(() => box.remove(), 6000);
-}
 
 
 
@@ -774,14 +742,6 @@ const presentUrl = (code) => `${location.origin}/?present=${code}${params.get("s
 const joinUrl = () => `${SHARE_BASE}${SHARE_BASE.includes("?") ? "&" : "?"}room=${state.code}`;
 const shortUrl = (u) => { try { const x = new URL(u); return (x.host + x.pathname).replace(/\/$/, ""); } catch { return u; } };
 const LOGO = () => `/img/sintonic-logo.svg?v=${BUILD}`;
-function qrSvg(text) {
-  if (typeof qrcode !== "function") return "";
-  const qr = qrcode(0, "M"); qr.addData(text); qr.make();
-  const n = qr.getModuleCount(), q = 2;
-  let d = "";
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + q} ${r + q}h1v1h-1z`;
-  return `<svg viewBox="0 0 ${n + q * 2} ${n + q * 2}" shape-rendering="crispEdges" role="img" aria-label="QR code to join"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#121212"/></svg>`;
-}
 
 // Chip in the phone lobby: open the room on a TV, and see whether a screen is connected.
 function presentChip() {
@@ -831,14 +791,7 @@ function startPresent(code) {
 }
 
 // Keep the TV from going to sleep while the game runs.
-async function keepAwake() {
-  try { keepAwake.lock = await navigator.wakeLock?.request("screen"); } catch { /* not supported */ }
-}
 document.addEventListener("visibilitychange", () => { if (session?.present && document.visibilityState === "visible") keepAwake(); });
-function toggleFullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen?.();
-  else document.documentElement.requestFullscreen?.().catch(() => {});
-}
 document.addEventListener("keydown", (e) => { if (session?.present && (e.key === "f" || e.key === "F") && !e.target.closest?.("input,textarea")) toggleFullscreen(); });
 
 const pAv = (p) => h("img", { src: avSrc(p.avatar), alt: "" });
