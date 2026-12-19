@@ -2,9 +2,10 @@
 // this file only renders state and sends player actions.
 
 // Must match src/build.ts. A different server build makes the page reload itself.
-const BUILD = "2026-12-18.3";
+const BUILD = "2026-12-19.1";
 
-import * as Fx from "/fx.js?v=2026-12-18.3";
+import * as Fx from "/fx.js?v=2026-12-19.1";
+import * as Stage from "/stage.js?v=2026-12-19.1";
 // Sin Radio lives on sinlash (one playlist for all three games).
 Fx.setRadio("https://sinlash.sinalma-official.workers.dev/audio/radio.json");
 
@@ -223,9 +224,11 @@ function connect() {
       clockOffset = msg.serverNow - Date.now();
       const prev = state;
       state = msg;
+      if (state.screen) stageOnState(prev, state);
       render();
       fxOnState(prev, state);
     }
+    else if (msg.t === "react") stageOnReact(msg);
     else if (msg.t === "error") {
       if (msg.code === "no_room" || msg.code === "full") { leave(); toast(msg.message, 4000); }
       else toast(msg.message);
@@ -283,6 +286,7 @@ function tick() {
     s.classList.toggle("low", n <= 5);
   });
   fxTick(Math.ceil(left / 1000));
+  if (state.screen) Stage.tense(["question"].includes(state.phase) && left > 0 && left <= 5500);
 }
 requestAnimationFrame(tick);
 
@@ -1029,6 +1033,8 @@ function pResults() {
 }
 
 function pFinal() {
+  const reel = stageReel();
+  if (reel) return reel;
   const sorted = [...state.players].sort((a, b) => b.score - a.score);
   const top = sorted[0]?.score ?? 0;
   const winners = sorted.filter((p) => p.score === top);
@@ -1070,7 +1076,9 @@ function renderPresent() {
   const el = view();
   if (samePhase) el.classList.add("no-anim");
   if (audio) el.querySelector("audio")?.replaceWith(audio);
+  if (!samePhase) stageCut(el);
   $app.replaceChildren(el);
+  el.start?.();
 }
 
 // ---- sound + haptics ---------------------------------------------------------------------
@@ -1159,7 +1167,10 @@ function render() {
     const audio = $app.querySelector("audio");
     const keepAudio = sameQuestion && audio && state.phase === "question";
     const t = keepAudio ? audio.currentTime : 0;
-    $app.replaceChildren(view());
+    const el = view();
+    // A TV is watching: phones get a reaction strip that throws emojis onto the big screen.
+    if (state.screens && state.phase !== "lobby") el.append(Stage.reactBar((e) => send({ t: "react", e })));
+    $app.replaceChildren(el);
     if (keepAudio) { const a = $app.querySelector("audio"); if (a) a.currentTime = t; }
     if (prevPhase !== newPhase) window.scrollTo({ top: 0 });
   } else {
@@ -1176,6 +1187,7 @@ const bootCode = (params.get("room") || "").toUpperCase();
 const presentCode = (params.get("present") || "").toUpperCase().replace(/[^A-Z]/g, "");
 const saved = bootCode && loadSession(bootCode);
 Fx.mount();
+Stage.mount({ level: Fx.level });
 Fx.autoTap();
 if (presentCode.length === 4) startPresent(presentCode);
 else if (params.has("present")) renderPresentSetup();
@@ -1184,3 +1196,72 @@ setInterval(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: "ping"
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && session && wantSocket && (!ws || ws.readyState >= 2)) { retry = 0; connect(); }
 });
+
+// ---- TV stage (camera, lights, live reactions, moments of the night; see stage.js) ------
+// stageMove(), stageOnState() and STAGE_GAME are this game's part; the rest is the same in every game.
+const stagePlayer = (id) => state.players.find((p) => p.id === id);
+const stageWho = (ids, s = state) => ids.map((id) => s.players.find((p) => p.id === id)).filter(Boolean).map((p) => ({ name: p.name, avatar: p.avatar }));
+function stageCut(el) {
+  const [move, flash, mood] = stageMove();
+  Stage.mood(mood);
+  if (move && !el.classList.contains("stg-reel")) Stage.cut(el, move, { flash });
+}
+function stageNight() {
+  const key = `${STAGE_GAME}:${state.code}:${state.gameNo}`;
+  if (ui.night?.key !== key) ui.night = Stage.night(key);
+  return ui.night;
+}
+function stageOnReact(msg) {
+  if (!state?.screen) return;
+  Stage.react(stagePlayer(msg.pid), msg.e, avSrc);
+  if (state.phase !== "lobby") stageNight().react(msg.e);
+  const now = Date.now();
+  if (now - (stageOnReact.at || 0) > 220) { stageOnReact.at = now; Fx.sfx("tap"); }
+}
+// Final on the TV: first the replay of the night's best moments, then the podium.
+function stageReel() {
+  const key = `${state.code}:${state.gameNo}`;
+  if (ui.reelDone === key) return null;
+  if (ui.reel?.key === key) return ui.reel;
+  const night = stageNight();
+  const best = night.reel(3).filter((m) => m.kind !== "pending");
+  if (!best.length) { ui.reelDone = key; return null; }
+  ui.reel = Stage.reel(best, { avatarSrc: avSrc, brand: STAGE_BRAND, onDone: () => { ui.reelDone = key; ui.reel = null; screenKey = ""; render(); } });
+  ui.reel.key = key;
+  return ui.reel;
+}
+const STAGE_GAME = "sin-tonic";
+const STAGE_BRAND = "sin & tonic · tonight";
+function stageMove() {
+  const ph = state.phase;
+  const move = { intro: "dolly", question: "pan", reveal: "crash", results: "crane", final: "crane" }[ph];
+  const mood = ph === "lobby" ? "off" : ph === "reveal" ? "spot" : ph === "final" ? "party" : "sweep";
+  return [move, ph === "reveal" ? "pink" : null, mood];
+}
+// Every question becomes a moment: nobody knew, only one knew, a bullseye guess, or the fastest finger.
+function stageOnState(prev, s) {
+  const t = s.turn;
+  if (!t || !s.round || !["question", "reveal"].includes(s.phase)) return;
+  const id = `${s.round.index}:${t.number}`;
+  const night = stageNight();
+  const q = t.format === "who" ? "Who am I?" : t.prompt;
+  const eyebrow = `${s.round.name} · question ${t.number}`;
+  if (s.phase === "question") { if (prev?.phase !== "question" || prev?.turn?.number !== t.number) night.moment(id, { kind: "pending", eyebrow, title: "", text: q }); return; }
+  if (prev?.phase === "reveal" && prev?.turn?.number === t.number) return;
+  const results = t.results || {};
+  const answer = t.format === "closest" ? `${fmt(t.answer)}${t.unit ? " " + t.unit : ""}` : t.options?.[t.answer];
+  const text = `${q} · ${answer}`;
+  if (t.format === "closest") {
+    const ranked = Object.entries(results).filter(([, r]) => r.v !== null).sort((a, b) => a[1].dist - b[1].dist);
+    const best = ranked[0];
+    if (!best) return night.moment(id, { kind: "nobody", eyebrow, title: "nobody dared to guess", text, drama: 1 });
+    const exact = best[1].dist === 0;
+    return night.moment(id, { kind: exact ? "bullseye" : "closest", eyebrow: exact ? `${eyebrow} · bullseye` : eyebrow, title: exact ? `${nameOf(best[0])} nailed it exactly` : `${nameOf(best[0])} came closest`, text, people: stageWho([best[0]], s), drama: exact ? 4 : 1 });
+  }
+  const st = t.stats || { correct: 0, total: 0 };
+  const right = Object.entries(results).filter(([, r]) => r.v === t.answer).map(([pid]) => pid);
+  if (!st.correct && st.total >= 2) return night.moment(id, { kind: "nobody", eyebrow, title: "nobody knew", text, drama: 3 });
+  if (st.correct === 1 && st.total >= 3) return night.moment(id, { kind: "lone", eyebrow: `${eyebrow} · the only one`, title: `only ${nameOf(right[0])} knew`, text, people: stageWho(right, s), drama: 3 });
+  if (st.fastest) return night.moment(id, { kind: "fastest", eyebrow: `${eyebrow} · ⚡ fastest`, title: `${nameOf(st.fastest)} was quickest`, text, people: stageWho([st.fastest], s), drama: st.correct === st.total ? 0 : 1 });
+  night.moment(id, { kind: "question", eyebrow, title: `${st.correct}/${st.total} got it`, text, people: stageWho(right, s), drama: 0 });
+}
